@@ -1946,7 +1946,9 @@ def main():
         sys.stdout.reconfigure(line_buffering=True)
     # add_help=False so we can render our own friendly, colorized help instead
     # of argparse's plain default (shown via print_help on -h or no args).
-    p = argparse.ArgumentParser(prog="pixelmon", add_help=False)
+    # fromfile_prefix_chars: `@FILE` = more arguments, one per line (DRAW's style ARGS hold 256 characters,
+    # so gui/draw_sync.py stores a preset's full settings in a file and passes @FILE)
+    p = argparse.ArgumentParser(prog="pixelmon", add_help=False, fromfile_prefix_chars="@")
     p.add_argument("-h", "--help", action="store_true", dest="show_help")
     p.add_argument("--version", action="version", version=f"pixelmon {__version__}")
     p.add_argument("prompt", nargs="?", help='what to draw, e.g. "a goblin warrior"')
@@ -2428,6 +2430,11 @@ def main():
     if a.custom_hex:                     # #0af -> #00aaff (older palette nodes only take 6 digits)
         hexes = [t.lstrip("#") for t in a.custom_hex.replace(",", " ").split()]
         a.custom_hex = " ".join("#" + ("".join(c * 2 for c in h) if len(h) == 3 else h) for h in hexes)
+    if a.palette not in ("none", "random", "Custom") and a.palette not in PALETTES:
+        # editors show a palette as 'ENDESGA-32 (32)' (DRAW's {pal}): drop the trailing colour count
+        bare = re.sub(r"\s*\(\d+\)\s*$", "", a.palette)
+        if bare in PALETTES:
+            a.palette = bare
     if a.palette not in ("none", "random", "Custom") and a.palette not in PALETTES:
         p.error(f"unknown palette {a.palette!r}. See --list-palettes.")
     if a.palette_from:                   # the reference's own colours become a Custom palette
