@@ -1083,7 +1083,8 @@ def sprite_argv(p, server):
 
     prompt = str(p.get("prompt") or "").strip()
     kind = pick("kind", ("moves", "effect"), "moves")
-    argv = [PIXELMON]
+    klein = kind == "moves" and str(p.get("engine") or "sdxl") == "klein"      # effects are SDXL either way
+    argv = [PIXELMON] + (["--engine", "klein"] if klein else [])
     if kind == "moves":
         moves = [m for m in (s.get("moves") or []) if m in SPRITE_MOVES]
         if not moves:
@@ -1110,9 +1111,9 @@ def sprite_argv(p, server):
                                    ("pose_strength", "--pose-strength", float, 0, 2), ("pose_end", "--pose-end", float, 0.1, 1),
                                    ("preview", "--anim-preview", int, 1, 8)):
         v = num(key, typ, lo, hi)
-        if v is not None:
+        if v is not None and not (klein and key in ("pose_strength", "pose_end")):
             argv += [flag, f"{v:g}" if typ is float else str(v)]
-    lora = str(p.get("lora") or "")
+    lora = "" if klein else str(p.get("lora") or "")          # klein brings its own
     if lora == "(none)":
         argv.append("--no-lora")
     elif lora:
@@ -1125,6 +1126,10 @@ def sprite_argv(p, server):
     pal = str(p.get("palette") or "none")
     if pal not in ("none", "random"):
         argv += ["--palette", pal]
+    elif klein and p.get("colors") not in (None, ""):
+        if not (int(p["colors"]) == 0 or 2 <= int(p["colors"]) <= 256):
+            raise ValueError("own colours must be 2..256 (0 = all)")
+        argv += ["--colors", str(int(p["colors"]))]
     seed = p.get("seed")
     if seed not in (None, "") and 0 <= int(seed) <= 2**31 - 1:
         argv += ["--seed", str(int(seed))]

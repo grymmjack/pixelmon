@@ -472,7 +472,8 @@ pixelmon "a goblin archer drawing a bow" --engine klein --size 64 --cutout
 | | `sdxl` (default) | `klein` (FLUX.2 klein 4B) |
 |---|---|---|
 | Long prompts: several figures, actions, places | gets some of it | gets most of it |
-| LoRAs, styles with their own LoRA, steering, depth lock, ControlNet, LAB, tiles, `--moves`, 3D | all of it | none (refused with a message) |
+| LoRAs, styles with their own LoRA, steering, depth lock, ControlNet, LAB, tiles, effects, 3D | all of it | none (refused with a message) |
+| Sprite animation (`--moves`) | ~20 s a frame | ~10 s a frame, and the character stays itself far better: [how](#sprite-animation---moves---effect) |
 | Negative prompt, `--cfg`, `--fast` | yes | not used: always 4 steps |
 | 1024 render on an RTX 3070 8 GB | ~13 s | ~7 s; a 512×512 canvas ~30 s |
 
@@ -774,10 +775,29 @@ Game-ready animation strips. `--size` is one frame (default 64).
 pixelmon "a knight in blue armour with a red cape" --moves walk,attack           # side-on, facing right
 pixelmon "a green goblin with a club" --moves walk,idle --directions 8 --view topdown   # an RPG's 8 ways
 pixelmon "a robot" --moves stand --directions 8                                   # a turnaround
+pixelmon "a knight holding one longsword" --moves walk,attack --engine klein      # FLUX.2 klein: better, twice as fast
 pixelmon "green magic fire" --effect fire --size 48                               # a looping effect
 ```
 
-How a character stays one character:
+**With `--engine klein`** (the form's Engine in the GUI):
+
+1. The character is painted once, standing with its hands in front (`NAME_ref.png`).
+2. Every frame is painted new while klein looks at two pictures: the pose as a stick figure, and the character
+   cropped tight and enlarged. At the same size and place as the frame, klein kept the old arm and weapon there
+   and added new ones; with the seed the character was painted with, too, so frames never use it.
+3. Walk and run: the leg further away is darkened, or the left and right steps look the same.
+4. Idle breathes by a pixel, made from the standing picture, so it doesn't shimmer; it costs no renders.
+5. `--directions 4` / `8`: the left-facing sides are the right-facing ones flipped, as old games did. A shield
+   changes hands; the weapon stays the same weapon.
+6. Every frame is drawn in the character's own colours (32, `--colors N`), or your `--palette`. A frame with a limb
+   too many at the feet, hardly any character, feet off the floor, or cut off below is painted again, up to three tries.
+
+Say what it holds in the prompt ("holding one longsword"). Look the frames over: now and then one has a second weapon,
+or the weapon changes length (more often with `--directions`; another `--seed` helps), and the stick figure gives every
+character human proportions.
+`--pose-strength` and `--pose-end` do nothing here; `--fill` is 0.7.
+
+**With SDXL**, how a character stays one character:
 
 1. **The character is painted once, standing** (`NAME_ref.png`), at full size on a grey backdrop.
 2. **Each frame is painted beside it**: a two-cell picture with the full-size reference on the left and
@@ -804,7 +824,7 @@ Each move saves `NAME_MOVE[_DIR].png` (a strip, true size), `.gif` and `_x4.gif`
 preview). Moves: `walk run idle attack hurt death jump stand`; directions are named `s se e ne n nw w sw`.
 Speeds are per move (walk 8 fps, run 12…) unless `--anim-fps`; `--anim-frames` changes the frame count.
 A frame takes about 20 s on an RTX 3070, so a 6-frame walk is ~2 minutes and an 8-way walk ~19
-(48 frames plus 7 turnaround pictures).
+(48 frames plus 7 turnaround pictures). With klein: ~10 s, and an 8-way walk is 35 pictures, about 6 minutes.
 
 Effects (`fire`, `explosion` — plays once —, `sparkle`, `smoke`) are drawn as one sheet steered by depth
 shapes that loop (rising flame tongues, a growing fireball, twinkling stars, a rising puff), each frame
@@ -1097,8 +1117,8 @@ local copy at `/docs/3d-guide.html`).
     smoke, breathe), the old `--animate`.
 
   **Fine tuning** holds frames, speed, character height, backdrop, colour lock and pose strength.
-  Character and effect jobs use the form's LoRA and palette and nothing else (tiles, steering and
-  cut-outs don't go with them). Press **🎞 Animate**; the strips and GIFs land in the Queue and Gallery.
+  Characters are painted by the form's Engine (FLUX.2 klein is better and twice as fast). Character and effect jobs
+  use the form's LoRA (SDXL) and palette and nothing else (tiles, steering and cut-outs don't go with them). Press **🎞 Animate**; the strips and GIFs land in the Queue and Gallery.
 - **Gallery / Queue:** every render with its settings and CLI command; hover for a
   blown-up preview, 🧬 to **evolve** variations of any result, reload or re-run a seed.
 - **⚙ Advanced:** every remaining pixelmon setting (sampler, scheduler, checkpoint,
@@ -1411,7 +1431,7 @@ pixelmon/
 ├── download-models.sh         fetch SDXL + Pixel Art XL + LCM + EGA-style LoRA (HF + Civitai)
 ├── pixelmon.py                the CLI brains (talks to ComfyUI's API); `pixelmon --version`
 ├── animate.py                 experimental --animate engine (region inpaint + CLIPSeg auto-mask → GIF)
-├── sprites.py                 --moves / --effect: sprite animation (reference, per-frame inpaint, strips + GIFs)
+├── sprites.py                 --moves / --effect: sprite animation (SDXL: per-frame inpaint; klein: pose + character pictures; strips + GIFs)
 ├── poses.py                   the 3D stick figure: moves, directions, OpenPose drawing
 ├── textures.py                --surface / --flatten / --maps: seam-safe resize, even light, material maps
 ├── sheet.py                   --sheet: contact sheets

@@ -721,7 +721,7 @@ def main():
     check("SDXL's defaults stay: mode, despeckle 2, every colour, nothing an older palette node doesn't know",
           (sd["smooth"], sd["despeckle"]) == ("mode", 2) and "auto_colors" not in sd, sd)
     said = []
-    for extra in (["--tile"], ["--fast"], ["--steer", tmp], ["--moves", "walk"], ["--mesh", "x.png"]):
+    for extra in (["--tile"], ["--fast"], ["--steer", tmp], ["--effect", "fire"], ["--mesh", "x.png"]):
         err, argv = io.StringIO(), sys.argv
         sys.argv = ["pixelmon", "a knight", "--engine", "klein", *extra, "--dry-run"]
         try:
@@ -734,6 +734,59 @@ def main():
         finally:
             sys.argv = argv
     check("--engine klein refuses what only SDXL can do, naming it", all(said), said)
+    # --moves with klein: the render itself faked (a figure on grey), everything round it real
+    import poses
+    import sprites
+    import numpy as np
+    from PIL import ImageDraw, ImageOps
+    calls = []
+
+    def fake(a, tmp_, tag, prompt, seed, refs, size):
+        calls.append((tag, seed, len(refs), prompt))
+        im, m = Image.new("RGB", size, (128, 128, 128)), Image.new("L", size, 0)
+        w, h = size
+        for d, c in ((ImageDraw.Draw(im), (200, 40, 40)), (ImageDraw.Draw(m), 255)):
+            d.rectangle((w * .42, h * .25, w * .58, h * .93), fill=c)
+            d.rectangle((w * .58, h * .4, w * .7, h * .45), fill=c)         # an arm, to the right
+        return im, m
+    real, argv, sprites.klein_paint = sprites.klein_paint, sys.argv, fake
+    out = os.path.join(tmp, "kleinmoves")
+    sys.argv = ["pixelmon", "a knight", "--engine", "klein", "--moves", "walk,idle", "--directions", "8", "--size", "32", "--name", "k",
+                "--seed", "5", "--no-open", "--output-to", out, "--create-dirs"]
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            P.main()
+    finally:
+        sys.argv, sprites.klein_paint = argv, real
+    strip = lambda d: Image.open(os.path.join(out, f"k_walk_{d}.png")).convert("RGBA")
+    check("--moves with klein: 5 sides painted and 3 flipped, idle made from the standing picture (5 + 5 x 6 renders)",
+          len(calls) == 35 and len([f for f in os.listdir(out) if f.endswith(".png")]) == 1 + 1 + 8 * 2, len(calls))
+    check("--moves with klein: frames look at the pose, then the character, and never reuse the character's seed",
+          calls[0][1:3] == (5, 1) and all(s != 5 and n == 2 for _, s, n, _ in calls[1:])
+          and "Image 1 is a pose skeleton" in calls[-1][3], calls[:2])
+    e0, w0 = strip("e").crop((0, 0, 32, 32)), strip("w").crop((0, 0, 32, 32))
+    check("--moves with klein: facing left is facing right flipped, frame by frame",
+          strip("w").size == (192, 32) and ImageOps.mirror(e0).tobytes() == w0.tobytes() and e0.tobytes() != w0.tobytes())
+    dot = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    ImageDraw.Draw(dot).rectangle((10, 6, 20, 30), fill=(200, 40, 40, 255))
+    idle = [np.asarray(f)[..., 3] > 0 for f in sprites.idle_frames(dot, 4)]
+    check("idle: the top sinks a pixel and comes back, the feet stay",
+          [int(np.nonzero(f.any(1))[0][0]) for f in idle][0::2] == [6, 7] and all(f[30].any() for f in idle))
+    sk = poses.sheet([(poses.body({}), 90, 0)], 1, 256, 256)
+    fall = [(poses.body(q), 90, 0) for q in poses.move_poses("death")]
+    check("poses: a fall is moved sideways as one, a walk isn't",
+          poses.sideways(fall, 128, 90) > 0.1 and poses.sideways([(k, 90, 0) for k in walk], 128, 90) == 0)
+    lying = [sprites.alone((poses.body(q), 90, 0), 128, 128, 0.7, 0.06)[0].convert("L").getbbox() for q in sprites.KLEIN_POSES["death"]]
+    check("klein's fall: every skeleton whole inside its picture, and a moved sprite never leaves its frame",
+          all(b[0] > 2 and b[2] < 126 for b in lying) and sprites.moved(dot, 30).getbbox()[2] == 32
+          and sprites.moved(dot, -3).getbbox()[0] == 7, lying)
+    short = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    ImageDraw.Draw(short).rectangle((10, 6, 20, 24), fill=(200, 40, 40, 255))
+    check("feet off the floor are caught", sprites.off_floor(short, sk) and not sprites.off_floor(dot, sk))
+    leg = dot.copy()
+    ImageDraw.Draw(leg).rectangle((0, 25, 5, 30), fill=(200, 40, 40, 255))
+    check("a third leg is caught, the same figure without it isn't",
+          sprites.stray_limb(leg, sk, dot, sk) and not sprites.stray_limb(dot, sk, dot, sk))
     check("a server without klein's models is told to run download-models.sh --klein",
           P._model_groups().get(P.KLEIN["base"]) == "--klein" and P._model_groups().get(P.KLEIN["vae"]) == "--klein")
     if Image is not None:

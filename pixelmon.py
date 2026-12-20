@@ -281,7 +281,7 @@ def print_help():
         "",
         f"{c['b']}{c['cyan']}SPRITE ANIMATION{c['rst']}  {c['dim']}(posed game sprites: --size is one frame, default 64; "
         f"a strip PNG, a GIF and a bigger _x4 GIF per move){c['rst']}",
-        opt("--moves LIST", "walk,run,idle,attack,hurt,death,jump,stand — the character rendered standing, then every frame beside it"),
+        opt("--moves LIST", "walk,run,idle,attack,hurt,death,jump,stand — the character rendered standing, then every frame beside it (try --engine klein)"),
         opt("--directions N", "1 / 4 / 8: a strip per direction (s e n w + diagonals)", "1"),
         opt("--facing WAY", "right / left / front / back (one direction)", "right"),
         opt("--view V", "side (platformer) / topdown (RPG, camera 30° down)", "side"),
@@ -556,6 +556,17 @@ def klein_graph(a, seed, prompt):
                    "inputs": {"model": ["4", 0], "lora_name": a.lora, "strength_model": a.lora_strength}}
         g["k4"]["inputs"]["model"] = ["15", 0]
     return g
+
+
+def klein_refs(g, names):
+    """Pictures klein looks at while it paints (image 1, image 2... in the prompt): names on the server, in order."""
+    cond = ["6", 0]
+    for i, name in enumerate(names, 1):
+        g[f"rl{i}"] = {"class_type": "LoadImage", "inputs": {"image": name}}
+        g[f"re{i}"] = {"class_type": "VAEEncode", "inputs": {"pixels": [f"rl{i}", 0], "vae": ["14", 0]}}
+        g[f"rr{i}"] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": cond, "latent": [f"re{i}", 0]}}
+        cond = [f"rr{i}", 0]
+    g["k4"]["inputs"]["conditioning"] = cond
 
 
 def add_cutout(a, g, prefix):
@@ -2206,7 +2217,7 @@ def main():
                    help="the image model: sdxl (default; every option works with it) or klein = FLUX.2 klein 4B: follows "
                         "the prompt far better (several figures, actions, places), better drawing, 4 steps. no "
                         "negative prompt / CFG, and no SDXL add-ons (--steer, --depth, --control, --init, --mask, "
-                        "--tile, --fast, --moves, SDXL LoRAs). models: ./download-models.sh --klein")
+                        "--tile, --fast, --effect, SDXL LoRAs). models: ./download-models.sh --klein")
     p.add_argument("--colors", type=int, default=None, metavar="N",
                    help="with no --palette: draw the picture in its own N best colours (2..256; a palette made for each "
                         "picture, --dither works with it). 0 = keep every colour. default 32 with --engine klein, else 0")
@@ -2381,7 +2392,7 @@ def main():
     p.add_argument("--moves", default=None, metavar="LIST",
                    help="SPRITE ANIMATION: one strip per move, e.g. walk,run,idle,attack,hurt,death,jump (stand = one "
                         "still frame). the character is painted once (NAME_ref.png), then every frame beside it, posed "
-                        "by an OpenPose skeleton; saves NAME_MOVE.png (a strip), .gif, _x4.gif")
+                        "by an OpenPose skeleton (--engine klein: better and faster); saves NAME_MOVE.png (a strip), .gif, _x4.gif")
     p.add_argument("--directions", type=int, default=1, choices=[1, 4, 8],
                    help="--moves: 1 = one facing (--facing); 4 / 8 = a strip per direction (s e n w / + diagonals), "
                         "after a turnaround (NAME_turnaround.png) that each direction copies")
@@ -2399,8 +2410,9 @@ def main():
     p.add_argument("--cell-strength", dest="cell_strength", type=float, default=None, metavar="F",
                    help="--moves / --effect: weight of each frame's own prompt (its facing / moment); they make cells "
                         "paint apart, so 0 (off) for one facing, 0.35 across directions and for effects")
-    p.add_argument("--fill", type=float, default=0.8, metavar="F",
-                   help="--moves: how much of the frame's height a standing character fills. default 0.8")
+    p.add_argument("--fill", type=float, default=None, metavar="F",
+                   help="--moves: how much of the frame's height a standing character fills. default 0.8 (0.7 with "
+                        "--engine klein: it draws weapons full length)")
     p.add_argument("--sprite-bg", dest="sprite_bg", default="grey", metavar="COLOUR",
                    help="--moves: the backdrop asked for (cut away: BiRefNet, then its colour trimmed off the "
                         "edges): grey (default), white, black, green, magenta")
@@ -2505,7 +2517,7 @@ def main():
     if is_klein(a):
         bad = [f for f, on in [("--steer", a.steer), ("--depth", a.depth), ("--control", a.control), ("--init", a.init),
                                ("--mask", a.mask), ("--tile", a.tile), ("--surface", a.surface), ("--fast", a.fast),
-                               ("--animate", a.animate), ("--moves", a.moves), ("--effect", a.effect)] if on]
+                               ("--animate", a.animate), ("--effect", a.effect)] if on]
         if bad:
             p.error(f"--engine klein can't do {', '.join(bad)} (made for SDXL): drop "
                     f"{'it' if len(bad) == 1 else 'them'}, or use --engine sdxl")
@@ -2617,10 +2629,16 @@ def main():
                 print(f"   🎯 from the reference: {a.size} (its shape; --size / --out override)")
         except Exception:
             pass
+    a.fill = (0.7 if is_klein(a) else 0.8) if a.fill is None else a.fill
     if a.moves or a.effect:              # sprite animation: --size is one frame
         if a.animate or a.tile or a.mask or a.init or a.batch or a.batch_file or a.post_sweep or a.surface:
             p.error("--moves / --effect make their own sheets: not with --animate, --tile, --mask, --init, --batch, "
                     "--batch-file, --post-sweep or --surface")
+        if a.moves and is_klein(a):
+            unused = [f for f, on in [("--pose-strength", a.pose_strength != 0.9), ("--pose-end", a.pose_end != 0.8),
+                                      ("--cell-strength", a.cell_strength is not None)] if on]
+            if unused:
+                print(f"   note: {', '.join(unused)}: SDXL's, no effect with --engine klein (it looks at the pose as a picture)")
         if a.moves and a.effect:
             p.error("--moves and --effect: one at a time")
         if a.moves:

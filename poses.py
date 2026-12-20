@@ -274,6 +274,12 @@ DIR_WORDS = {0: "front view, facing the viewer", 45: "three-quarter view facing 
 DIR_NAMES = {0: "s", 45: "se", 90: "e", 135: "ne", 180: "n", 225: "nw", 270: "w", 315: "sw"}
 
 
+def sideways(frames, cell_w, scale):
+    """How far (in figure heights) frames are moved sideways, all alike, to keep a fall or a lunge in its cell."""
+    xs = [p[0] for k, yaw, pitch in frames for k2, show in [project(k, yaw, pitch)] for i, p in enumerate(k2) if show[i]]
+    return -(min(xs) + max(xs)) / 2 if (max(xs) - min(xs)) * scale > 0.7 * cell_w else 0.0
+
+
 def sheet(frames, cols, cell_w, cell_h, fill=0.8, foot=0.06):
     """A pose sheet: frames [(keypoints3d, yaw, pitch)] drawn left to right, top to bottom in cells of
     cell_w x cell_h. One scale for every move (a standing figure fill of the cell tall), so a character is
@@ -283,8 +289,7 @@ def sheet(frames, cols, cell_w, cell_h, fill=0.8, foot=0.06):
     img = Image.new("RGB", (cols * cell_w, rows * cell_h))
     proj = [project(k, yaw, pitch) for k, yaw, pitch in frames]
     scale = fill * cell_h
-    xs = [p[0] for k2, show in proj for i, p in enumerate(k2) if show[i]]
-    shift = -(min(xs) + max(xs)) / 2 if (max(xs) - min(xs)) * scale > 0.7 * cell_w else 0.0
+    shift = sideways(frames, cell_w, scale)
     for i, (k2, show) in enumerate(proj):
         cx, cy = (i % cols) * cell_w, (i // cols) * cell_h
         k2 = [(p[0] + shift, p[1], p[2]) for p in k2]

@@ -2078,7 +2078,7 @@ const HELP = {
   engine: `<span class="tipk">Engine</span>: the image model. <b>SDXL</b> works with every LoRA, style and option here.
     <b>FLUX.2 klein</b> is newer: it follows a long prompt (several people, what they do, where things are), draws better and
     takes 4 steps. Write it as a plain sentence. Set the palette to <b>none</b> to get a palette made for the picture
-    (<b>Own colours</b>). LAB, evolve, 3D, Animate, steering, depth lock and tiles stay on SDXL.`,
+    (<b>Own colours</b>). Animate's characters use it too. LAB, evolve, 3D, effects, portrait loops, steering, depth lock and tiles stay on SDXL.`,
   colors: `<span class="tipk">Own colours</span>: with palette <b>none</b>, the picture is drawn in its own N best colours —
     16 for a small sprite, 32–64 for a scene. Dither works with it. <b>0</b> keeps every colour. Blank = 32 with klein, all with SDXL.`,
   sampler: `<span class="tipk">Sampler</span>: the denoising algorithm. <b>default</b> = euler (lcm in fast mode).
@@ -2873,7 +2873,8 @@ const AN_MOVES = [["walk", "🚶 walk", 6], ["run", "🏃 run", 6], ["idle", "�
   ["hurt", "🤕 hurt", 4], ["death", "💀 death", 6], ["jump", "🦘 jump", 5], ["stand", "🔄 stand / turnaround", 1]];
 const AN_EFFECTS = [["fire", "🔥 fire", 8], ["explosion", "💥 explosion", 8], ["sparkle", "✨ sparkle", 6], ["smoke", "💨 smoke", 8]];
 const AN_SIZES = [16, 24, 32, 48, 64, 96, 128, 192, 256];
-const AN_SECS = 22;                                   // a sprite frame on the RTX 3070
+const AN_SECS = { sdxl: 22, klein: 11 };              // a sprite frame on the RTX 3070
+const anKlein = () => AN.mode === "moves" && readForm().engine === "klein";     // characters follow the form's Engine
 // fine tuning per mode: [key, label, type, opts, default shown, why]
 const AN_FINE = {
   moves: [
@@ -2952,10 +2953,12 @@ function anEstimate() {
   const d = +AN.dirs, fr = anFineVal("frames");
   const moves = AN_MOVES.filter(m => AN.moves.includes(m[0]));
   if (!moves.length) return "";
-  let n = 1 + (d > 1 ? d - 1 : 0);                    // the standing reference, then a turnaround picture per extra direction
-  for (const [k, , def] of moves) if (!(k === "stand" && d > 1)) n += (fr || def) * d;
-  const min = Math.max(1, Math.round(n * AN_SECS / 60));
-  return `${n} pictures · about ${min} minute${min > 1 ? "s" : ""} on an RTX 3070`;
+  // klein: idle and stand are made from the standing picture, and the left-facing sides are the right ones flipped
+  const klein = anKlein(), sides = klein && d > 1 ? (d === 8 ? 5 : 3) : d;
+  let n = klein ? (d === 8 ? 5 : d === 4 ? 4 : 1) : d;  // the standing reference, then a turnaround picture per extra direction
+  for (const [k, , def] of moves) if (!(k === "stand" && d > 1) && !(klein && (k === "idle" || k === "stand"))) n += (fr || def) * sides;
+  const min = Math.max(1, Math.round(n * AN_SECS[klein ? "klein" : "sdxl"] / 60));
+  return `${n} picture${n > 1 ? "s" : ""} · about ${min} minute${min > 1 ? "s" : ""} on an RTX 3070`;
 }
 function animRender() {
   const f = readForm();
@@ -2972,8 +2975,10 @@ function animRender() {
   $("anMovesHint").textContent = AN.dirs !== "1" ? "a turnaround is made first; each direction copies its own side" : "";
   const lora = f.lora === "(none)" ? "no LoRA" : (META && META.presets && META.presets[f.lora] ? META.presets[f.lora].label : (f.lora || "").replace(".safetensors", "")) || "the default LoRA";
   $("anUses").textContent = AN.mode === "portrait" ? "uses the prompt box and its settings"
-    : `uses the form's ${lora}${f.palette && !["none", "random"].includes(f.palette) ? ` and the ${f.palette} palette` : ""}`;
-  $("anFineGrid").innerHTML = AN_FINE[AN.mode].map(([k, label, type, o, def, why]) => {
+    : `${anKlein() ? "painted by FLUX.2 klein (the form's Engine)" : `uses the form's ${lora}`}${f.palette && !["none", "random"].includes(f.palette) ? ` and the ${f.palette} palette` : ""}`;
+  const klein = anKlein();
+  $("anFineGrid").innerHTML = AN_FINE[AN.mode].filter(([k]) => !(klein && k.startsWith("pose_"))).map(([k, label, type, o, def, why]) => {
+    if (klein && k === "fill") def = "0.7";
     const v = AN.fine[AN.mode][k];
     let ctl;
     if (type === "select") ctl = `<select data-anfine="${k}"><option value="">default</option>${o.map(x => `<option ${x === v ? "selected" : ""}>${x}</option>`).join("")}</select>`;
@@ -3049,8 +3054,9 @@ async function anGo() {
     label = `🎞 ${AN.effect}${prompt ? ` · ${prompt}` : ""} · ${AN.fxsize}px`;
   }
   const raw = prompt, trig = (META && META.presets && META.presets[f.lora] && META.presets[f.lora].trigger) || "";
-  if (trig && prompt) prompt = `${prompt}, ${trig}`;     // the LoRA's trigger words, as the prompt box adds them
-  const p = { prompt, lora: f.lora, lora_strength: f.lora_strength, palette: f.palette, seed, n: 1,
+  const klein = anKlein();
+  if (trig && prompt && !klein) prompt = `${prompt}, ${trig}`;     // the LoRA's trigger words, as the prompt box adds them
+  const p = { prompt, ...(klein ? { engine: "klein", lora: "", colors: f.colors } : { lora: f.lora, lora_strength: f.lora_strength }), palette: f.palette, seed, n: 1,
     name: AN.name.trim(), sprite, label, look: raw, form: { ...f, subject: raw || AN.effect },
     ...(RSRV.size ? { servers: [...RSRV] } : {}) };
   try { await api("/api/render", p); switchTab("queue"); poll(); } catch (e) { err(e.message || e); }
@@ -7529,6 +7535,7 @@ async function init() {
   $("lora").addEventListener("change", () => { applyPreset(); refresh(); });
   $("engine").addEventListener("change", () => {      // klein's clean pixels need no despeckle (it eats eyes and glints); SDXL's do
     const k = $("engine").value === "klein", d = $("despeckle").value;
+    if (!$("animPane").classList.contains("hidden")) animRender();     // the Animate tab names the engine and its time
     if (k && d === "2") $("despeckle").value = 0; else if (!k && d === "0") $("despeckle").value = 2;
     refresh();
   });

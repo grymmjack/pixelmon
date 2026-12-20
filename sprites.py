@@ -20,7 +20,7 @@ import random
 import tempfile
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 import poses
 
@@ -546,6 +546,354 @@ def direction_refs(a, dest, tmp, name, ref, yaws, pitch, seed, fw, fh, cw, ch):
     return refs
 
 
+# --------------------------------------------------------------------------- characters with FLUX.2 klein
+
+# Standing with the hands in front: a weapon held clear of the body moves with the arm. From a picture with it
+# hanging at the side, klein left the old arm and sword there and drew new ones.
+READY = {"arm_r": 22, "elbow_r": 62, "arm_l": 12, "elbow_l": 40, "thigh_r": -7, "thigh_l": 9}
+READY_ABOVE = {**READY, "thigh_r": 0, "thigh_l": 0}     # seen from above, feet apart looked like a lifted leg
+# Poses and words klein draws more reliably than the shared ones: the weapon arm clear of the head through a swing
+# (behind it, a second weapon), a hit starting and ending ready (with the arms hanging, the sword was gone), and a fall
+# through sitting down backwards.
+KLEIN_POSES = {
+    "attack": [poses.ATTACK[0], {**poses.ATTACK[1], "elbow_r": 40}, {**poses.ATTACK[2], "arm_r": 130, "elbow_r": 10, "lean": 8}] + poses.ATTACK[3:],
+    "death": [poses.DEATH[0], poses.DEATH[1], poses.DEATH[3],
+              {"lean": 14, "head": -4, "arm_r": 35, "elbow_r": 30, "arm_l": -30, "elbow_l": 10, "thigh_r": 75, "knee_r": 60,
+               "thigh_l": 62, "knee_l": 70, "roll": -35},
+              {"lean": 8, "head": 0, "arm_r": 30, "elbow_r": 30, "arm_l": -35, "elbow_l": 10, "thigh_r": 45, "knee_r": 60,
+               "thigh_l": 30, "knee_l": 35, "roll": -62}, poses.DEATH[5]],
+    "hurt": [READY, poses.HURT[1], poses.HURT[2], {**READY, "lean": -6, "head": 6}],
+}
+KLEIN_WORDS = {
+    "attack": ["raising a weapon to strike", "winding up, arm raised high, the weapon pointing up and back",
+               "swinging the weapon forward and down, arm stretched up and forward"] + poses.KEY_WORDS["attack"][3:],
+    "death": ["staggering, mortally wounded", "knees buckling", "falling over sideways",
+              "fallen backwards, sitting on the ground, leaning back, defeated",
+              "lying on the back on the ground, knees bent, dying", "lying flat on the back on the ground, defeated, eyes closed"],
+}
+MIRROR = {225: 135, 270: 90, 315: 45}                    # facing left = the right-facing picture, flipped
+
+
+def _cells():
+    """The palette node's cells.py (it needs no torch), from the node folder."""
+    import sys
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "custom_nodes", "pixelart_palette")
+    if d not in sys.path:
+        sys.path.insert(0, d)
+    import cells
+    return cells
+
+
+def klein_canvas(fw, fh):
+    """What klein paints a frame at: 0.6 MP up to 96 px sprites (8 px or more per sprite pixel), 1 MP above."""
+    return cell_size(fw, fh, 1, mp=0.59e6 if max(fw, fh) <= 96 else 1.05e6)
+
+
+def klein_prompt(a, words, view, posed):
+    """posed: image 1 is the pose, image 2 the character. The pose comes first: the other way round klein kept
+    the standing picture's legs and arms and added the new ones."""
+    style = (", " + a.style_add) if a.style_add else ""
+    look = "Digital art." if a.art else "Pixel art."
+    end = f"{view}, full body, plain solid {a.sprite_bg} background, no shadow"
+    if posed:
+        return (f"{look} Image 1 is a pose skeleton. Draw the character from image 2, {a.prompt}{style}, in the pose of "
+                f"image 1: {words}, {end}")
+    return (f"{look} Image 1 is a pose skeleton. Draw one character in the pose of image 1: {a.prompt}{style}, "
+            f"standing ready, both feet flat on the ground, hands in front, {end}")
+
+
+def klein_paint(a, tmp, tag, prompt, seed, refs, size):
+    """One klein render with its BiRefNet mask: refs are the pictures it looks at. -> (picture, mask)"""
+    ja = copy.copy(a)
+    ja.gen_w, ja.gen_h = size
+    g = P.klein_graph(ja, seed, prompt)
+    names = []
+    for i, r in enumerate(refs):
+        path = os.path.join(tmp, f"{tag}_s{seed}_r{i}.png")
+        r.convert("RGB").save(path)
+        names.append(P._upload_image(path, P.SERVER, "--moves"))
+    P.klein_refs(g, names)
+    g["11"] = {"class_type": "SaveImage", "inputs": {"filename_prefix": f"pixelmon/{tag}_0-full", "images": ["8", 0]}}
+    g["c1"] = {"class_type": "LoadBackgroundRemovalModel", "inputs": {"bg_removal_name": a.cutout_model}}
+    g["c2"] = {"class_type": "RemoveBackground", "inputs": {"bg_removal_model": ["c1", 0], "image": ["8", 0]}}
+    g["c3"] = {"class_type": "MaskToImage", "inputs": {"mask": ["c2", 0]}}
+    g["c4"] = {"class_type": "SaveImage", "inputs": {"filename_prefix": f"pixelmon/{tag}_cutmask", "images": ["c3", 0]}}
+    outs = P.wait(P.submit(g), resubmit=lambda fresh: P.submit(P.fresh_copy(g) if fresh else g))
+    files = P.collect(outs, tmp, P.SERVER)
+    full = next((f for f in files if "_0-full_" in os.path.basename(f)), None)
+    if not full:
+        raise RuntimeError("the render saved no picture")
+    for f in files:
+        _debug_copy(f, "klein")
+    im = Image.open(full).convert("RGB")
+    im.load()
+    return im, _mask_of(files)
+
+
+def close_up(full, mask, bg):
+    """The character cropped tight and enlarged, as the picture frames copy. At the same size and place as the new
+    frame, klein kept what it saw there: the old arm and sword stayed, and a third leg."""
+    w, h = full.size
+    box = Image.fromarray(((np.asarray(mask.convert("L").resize((w, h), Image.BILINEAR)) >= 128) * 255).astype(np.uint8)).getbbox() if mask else None
+    if not box:
+        return full
+    m = round(0.015 * h)
+    piece = full.crop((max(0, box[0] - m), max(0, box[1] - m), min(w, box[2] + m), min(h, box[3] + m)))
+    k = min(w / piece.width, h / piece.height)
+    if k < 1.12:                                         # it nearly fills the picture already: smaller, then
+        k *= 0.75
+    piece = piece.resize((max(1, round(piece.width * k)), max(1, round(piece.height * k))), Image.LANCZOS)
+    out = Image.new("RGB", (w, h), bg)
+    out.paste(piece, ((w - piece.width) // 2, (h - piece.height) // 2))
+    return out
+
+
+def shade_far_leg(full, mask, pose_k2, scale, foot, amount=0.68):
+    """The leg further away, darker: klein paints both legs alike, so a walk's left and right steps came out as
+    the same picture. Only the part of the far leg the near one doesn't cover."""
+    w, h = full.size
+    to = lambda p: np.array([w / 2 + p[0] * scale, h - foot - p[1] * scale])
+    legs = [(poses.RHIP, poses.RKNE, poses.RANK), (poses.LHIP, poses.LKNE, poses.LANK)]
+    z = [sum(pose_k2[j][2] for j in leg[:1]) for leg in legs]
+    far, near = (legs if z[0] < z[1] else legs[::-1])
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+
+    def dist(leg):
+        best = np.full((h, w), np.inf, np.float32)
+        for i, j in zip(leg, leg[1:]):
+            a, b = to(pose_k2[i]), to(pose_k2[j])
+            if j == leg[-1]:                             # the foot goes past the ankle
+                b = b + (b - a) * 0.2
+            d = b - a
+            t = np.clip(((xx - a[0]) * d[0] + (yy - a[1]) * d[1]) / max(1e-6, float(d @ d)), 0, 1)
+            best = np.minimum(best, np.hypot(xx - a[0] - t * d[0], yy - a[1] - t * d[1]))
+        return best
+    df, dn = dist(far), dist(near)
+    hip = h - foot - pose_k2[far[0]][1] * scale
+    zone = (df < dn) & (df < 0.12 * scale) & (yy > hip + 0.09 * scale)
+    if mask is not None:
+        zone &= np.asarray(mask.convert("L").resize((w, h), Image.BILINEAR)) >= 128
+    arr = np.asarray(full).astype(np.float32)
+    arr[zone] *= amount
+    return Image.fromarray(arr.round().astype(np.uint8))
+
+
+def klein_pixels(full, mask, fw, fh):
+    """klein's picture -> an RGBA sprite, its grid fitted to the picture's own edges (cells.py)."""
+    px, m = _cells().cells(full, fw, fh, mask=mask if mask is not None else Image.new("L", full.size, 255))
+    px.putalpha(m)
+    return px
+
+
+def alone(frame, w, h, fill, foot):
+    """One frame's skeleton in its own picture, moved to the middle if it would reach the edge (a lying figure's head
+    was outside, and klein made one up). -> (picture, how far it was moved, in figure heights)"""
+    k2, show = poses.project(*frame)
+    xs, scale = [p[0] for i, p in enumerate(k2) if show[i]], fill * h
+    shift = -(min(xs) + max(xs)) / 2 if max(-min(xs), max(xs)) * scale > 0.38 * w else 0.0
+    im = Image.new("RGB", (w, h))
+    poses.draw(im, [(p[0] + shift, p[1], p[2]) for p in k2], show, (0, 0, w, h), scale, foot * h)
+    return im, shift
+
+
+def moved(px, dx):
+    """A sprite moved sideways, but never out of its frame."""
+    box = px.getbbox()
+    if not dx or not box:
+        return px
+    dx = max(-box[0], min(px.width - box[2], dx))
+    out = Image.new("RGBA", px.size, (0, 0, 0, 0))
+    out.paste(px, (dx, 0))
+    return out
+
+
+def off_floor(px, skeleton, tol=0.1):
+    """Its lowest point well above or below the skeleton's: drawn too short (a goblin from above, floating)."""
+    low = lambda m: np.nonzero(m.any(1))[0].max() / m.shape[0]
+    d = low(np.asarray(px)[..., 3] >= 128) - low(np.asarray(skeleton.convert("L")) > 12)
+    return "feet off the floor" if d < -tol * 0.8 else "below the floor" if d > tol else ""
+
+
+def stray_limb(px, skeleton, ref_px, ref_skeleton):
+    """Much of the frame's lowest part far from where the legs should be (and the standing picture has nothing
+    like it there): a third leg, or the old pose left standing."""
+    def share(sprite, sk):
+        a = np.asarray(sprite.convert("RGBA"))[..., 3] >= 128
+        h, w = a.shape
+        s = np.asarray(sk.convert("L").resize((w * 4, h * 4), Image.BILINEAR)) > 12
+        s = s.reshape(h, 4, w, 4).any((1, 3))
+        r = max(2, int(round(0.11 * h)))
+        near = np.asarray(Image.fromarray((s * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(2 * r + 1))) > 0
+        low = np.zeros_like(a)
+        low[int(h * 0.74):] = True
+        return (a & low & ~near).sum() / h / h
+    return share(px, skeleton) - share(ref_px, ref_skeleton) > 0.006
+
+
+def idle_frames(px, n):
+    """Breathing, as drawn by hand: the body above the belt sinks a pixel and comes back, the feet don't move.
+    Painted frame by frame, a standing character shimmered."""
+    a = np.asarray(px.convert("RGBA"))
+    rows = np.nonzero((a[..., 3] >= 128).any(1))[0]
+    out = []
+    for i in range(n):
+        d = round(max(1, a.shape[0] / 64) * (1 - math.cos(2 * math.pi * i / n)) / 2) if len(rows) else 0
+        b = a.copy()
+        if d:
+            belt = int(rows[0] + 0.6 * (rows[-1] - rows[0]))
+            b[d:belt] = a[:belt - d]
+            b[:d] = 0
+        out.append(Image.fromarray(b, "RGBA"))
+    return out
+
+
+def run_characters_klein(a, dest, tmp, slug):
+    """--moves with --engine klein: the character painted once, then every frame by klein looking at two
+    pictures, the pose (a skeleton) and the character."""
+    fw, fh = a.frame_w, a.frame_h
+    name = a.name or slug(a.prompt)
+    seed = a.seed if a.seed >= 0 else random.randint(0, 2**31 - 1)
+    jobs = character_jobs(a)
+    for j, (mv, yaw, frames) in enumerate(jobs):
+        if mv in KLEIN_POSES:
+            qs = poses._keyed(KLEIN_POSES[mv], len(frames))
+        elif mv == "walk":                           # the weapon arm stays in front (swinging, a club changed hands)
+            qs = [{**q, "arm_r": READY["arm_r"] + 0.2 * q["arm_r"], "elbow_r": READY["elbow_r"]} for q in poses.move_poses(mv, len(frames))]
+        else:
+            continue
+        jobs[j] = (mv, yaw, [(poses.body(q), y, p) for q, (_, y, p) in zip(qs, frames)])
+
+    def words(mv, i, n):
+        kw = KLEIN_WORDS.get(mv)
+        return kw[min(len(kw) - 1, round(i * (len(kw) - 1) / max(1, n - 1)))] if kw else poses.frame_words(mv, i, n)
+    cw, ch = klein_canvas(fw, fh)
+    pitch, foot = jobs[0][2][0][2], 0.06
+    ready = poses.body(READY_ABOVE if pitch else READY)
+    turned = a.directions in (4, 8)
+    skeleton = lambda frame: alone(frame, cw, ch, a.fill, foot)[0]
+
+    def paint(tag, prompt, sk, refs, ref=None, tries=3, shade=None, limbs=True):
+        first = None
+        for k in range(tries):
+            # never the seed the character was painted with: the same noise gave the same picture again, with the
+            # new arm and a second sword on top
+            full, mask = klein_paint(a, tmp, tag, prompt, seed + 7919 * (k + (1 if ref else 0)), [sk] + refs, (cw, ch))
+            if shade:
+                full = shade_far_leg(full, mask, *shade)
+            px = tidy([klein_pixels(full, mask, fw, fh)])[0]
+            why = ""
+            if ref:
+                why = frame_fault(px, ref["px"]) or off_floor(px, sk)
+                if not why and limbs and stray_limb(px, sk, ref["px"], ref["sk"]):
+                    why = "a limb too many"
+            else:
+                why = "no character" if not np.asarray(px)[..., 3].any() else off_floor(px, sk)
+            got = {"px": px, "full": full, "sk": sk, "mask": mask}
+            if not why:
+                return got
+            first = first or got
+            if k < tries - 1:
+                print(f"        ↻ {why} - painting it again")
+        print(f"        ⚠ still {why} after {tries} tries: kept the first")
+        return first
+
+    def look(r):
+        if "look" not in r:                          # on its own backdrop (its border's usual colour)
+            b = np.asarray(r["full"])
+            r["look"] = close_up(r["full"], r["mask"], tuple(int(v) for v in np.median(np.concatenate([b[0], b[-1]]), axis=0)))
+        return r["look"]
+
+    # with directions, first three-quarter: it shows the face and what the hands hold (from the front, a club was lost)
+    yaw0 = 45 if turned else jobs[0][1]
+
+    def seen(yaw):                                   # ("top-down view" drew a goblin's front squat, its feet in the air)
+        return view_words(yaw, 0) + (", seen slightly from above" if pitch else "")
+
+    print(f"   🧍 the character, standing ({seen(yaw0)}) - every frame copies it")
+    sk0 = skeleton((ready, yaw0, pitch))
+    refs = {int(yaw0) % 360: paint(f"{name}_ref", klein_prompt(a, "", seen(yaw0), False), sk0, [])}
+    if turned:                                       # every direction from the nearest one made (a back view from a
+        dist = lambda p, q: min((p - q) % 360, (q - p) % 360)                # front came out with a face)
+        todo = sorted((y for y in poses.DIRECTIONS[a.directions] if y not in refs and y not in MIRROR), key=lambda y: dist(y, int(yaw0)))
+        for k, y in enumerate(todo):
+            near = refs[min(refs, key=lambda r: dist(r, y))]
+            view = seen(y)
+            print(f"   🧭 [{k + 1}/{len(todo)}] standing, {poses.DIR_NAMES[y]} ({view})")
+            refs[y] = paint(f"{name}_dir{y}", klein_prompt(a, "standing still, both feet on the ground, turned", view, True),
+                            skeleton((ready, y, pitch)), [look(near)], near)
+        for y in poses.DIRECTIONS[a.directions]:
+            if y in MIRROR:
+                refs[y] = {"px": ImageOps.mirror(refs[MIRROR[y]]["px"])}
+
+    pal = None
+    if a.palette not in ("none", "random"):
+        hexes = a.custom_hex.split() if a.palette == "Custom" else ((getattr(P._pal, "ALL_PALETTES", {}) or {}).get(a.palette) or [])
+        if hexes:
+            pal = np.array([[int(h.lstrip("#")[k:k + 2], 16) for k in (0, 2, 4)] for h in hexes], np.int32)
+    elif a.colors and not a.art:                     # the character's own colours, from all its sides
+        solid = np.concatenate([np.asarray(r["px"])[np.asarray(r["px"])[..., 3] >= 128][:, :3] for r in refs.values()])
+        if len(solid):
+            pal = np.array(_cells().auto_palette(Image.fromarray(solid.reshape(1, -1, 3)), a.colors, oklab), np.int32)
+    finish = lambda frames: lock_palette(frames, pal) if pal is not None and (a.lock_palette or a.palette != "none") else frames
+
+    ref_png = os.path.join(dest, f"{name}_ref.png")
+    finish([refs[int(yaw0) % 360]["px"]])[0].save(ref_png)
+    made = [(ref_png, "reference")]
+
+    def save(frames, tag, label, fps, loop, hold=0):
+        out = save_anim(finish(frames), os.path.join(dest, tag), fps, loop=loop, hold_last=hold, preview=a.anim_preview)
+        made.append((out, label))
+        print(f"      ✅ {out}  (+ .gif, _x{a.anim_preview}.gif)")
+    if turned:
+        save([refs[y]["px"] for y in poses.DIRECTIONS[a.directions]], f"{name}_turnaround", "turnaround", 4, True)
+    painted = {}
+    for j, (mv, yaw, frames) in enumerate(jobs):
+        n, yaw = len(frames), int(yaw) % 360
+        ref, view = refs[yaw], seen(yaw)
+        side = f"_{poses.DIR_NAMES[yaw]}" if turned else ""
+        if mv == "stand" and turned:
+            continue                                 # the turnaround is the standing frames
+        print(f"   🏃 [{j + 1}/{len(jobs)}] {mv}  {view}  —  {n} frame(s)")
+        if turned and yaw in MIRROR:
+            fr = [ImageOps.mirror(f) for f in painted[mv, MIRROR[yaw]]]
+        elif mv == "stand":
+            fr = [ref["px"]] * n
+        elif mv == "idle":
+            fr = idle_frames(ref["px"], n)
+        else:
+            fr = []
+            scale = a.fill * ch
+            together = poses.sideways(frames, cw, scale)
+            for i, frame in enumerate(frames):
+                if frame[0] == ready:                 # it is the standing picture
+                    fr.append(ref["px"])
+                    continue
+                sk, own = alone(frame, cw, ch, a.fill, foot)
+                shade = None
+                if mv in ("walk", "run") and yaw not in (0, 180):
+                    shade = (poses.project(*frames[i])[0], a.fill * ch, foot * ch)
+                fr.append(paint(f"{name}_{mv}{side}_f{i}", klein_prompt(a, words(mv, i, n), view, True),
+                                sk, [look(ref)], ref, shade=shade, limbs=mv != "death")["px"])
+                # a fall or a lunge: painted in the middle, then moved to its place (painted off to one side, the
+                # knight kept his old sword where he had stood)
+                fr[-1] = moved(fr[-1], round((together - own) * a.fill * fh))
+                print(f"      · frame {i + 1}/{n}")
+        painted[mv, yaw] = fr
+        loop = poses.MOVES[mv][1]
+        save(fr, f"{name}_{mv}{side}", f"{mv} {side[1:]}".strip(), fps_for(a, mv), loop, 0 if loop else a.anim_hold)
+    return made
+
+
+def oklab(rgb):
+    """sRGB 0..255 -> OKLab."""
+    c = np.asarray(rgb, np.float64) / 255
+    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    lms = np.cbrt(c @ np.array([[0.4122214708, 0.2119034982, 0.0883024619], [0.5363325363, 0.6806995451, 0.2817188376],
+                                [0.0514459929, 0.1073969566, 0.6299787005]]))
+    return lms @ np.array([[0.2104542553, 1.9779984951, 0.0259040371], [0.7936177850, -2.4285922050, 0.7827717662],
+                           [-0.0040720468, 0.4505937099, -0.8086757660]])
+
+
 def run_characters(a, dest, tmp, slug):
     fw, fh = a.frame_w, a.frame_h
     name = a.name or slug(a.prompt)
@@ -746,4 +1094,4 @@ def run(a, dest, slug, pixelmon):
     tmp = tempfile.mkdtemp(prefix="pixelmon-sprites-")
     if a.effect:
         return run_effect(a, dest, tmp, slug)
-    return run_characters(a, dest, tmp, slug)
+    return (run_characters_klein if P.is_klein(a) else run_characters)(a, dest, tmp, slug)

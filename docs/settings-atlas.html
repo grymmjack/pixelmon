@@ -548,7 +548,7 @@ const S = [
   ["Moves", [G, C], { gui: "🎞 Animate › Character › Moves", cli: "--moves LIST" }, "walk · run · idle · attack · hurt · death · jump · stand", "—", "<code>--moves walk,attack</code>",
    "A strip per move. The character is painted standing first (NAME_ref.png); every frame is painted beside it on a two-cell picture, so it stays one character. Poses are OpenPose skeletons of a 3D stick figure (poses.py)."],
   ["Directions · facing · camera", [G, C], { gui: "🎞 Animate › Character › directions · facing · camera", cli: "--directions 1|4|8 · --facing WAY · --view side|topdown" }, "1 / 4 / 8 · right / left / front / back · side / topdown", "1 · right · side", "<code>--moves walk --directions 8 --view topdown</code>",
-   "4 / 8 = a strip per direction (s e n w + diagonals). topdown tilts the camera 30° down. --moves stand --directions 8 = a turnaround."],
+   "4 / 8 = a strip per direction (s e n w + diagonals). topdown tilts the camera 30° down. With the klein engine the left-facing sides are the right ones flipped. --moves stand --directions 8 = a turnaround."],
   ["Effect", [G, C], { gui: "🎞 Animate › Effect", cli: "--effect KIND" }, "fire · explosion · sparkle · smoke", "—", "<code>\"green magic fire\" --effect fire</code>",
    "One sheet steered by looping depth shapes, each frame with its own prompt for its moment. Bright parts stay, black goes see-through."],
   ["Frames · speed · preview", [G, C], { gui: "🎞 Animate › Fine tuning › Frames · Speed · Preview GIF size", cli: "--anim-frames N · --anim-fps F · --anim-preview N" }, "1 – 16 · fps · 1 – 8", "per move (walk 6 at 8 fps, run 6 at 12…) · 4", "<code>--anim-frames 8 --anim-fps 10</code>", "Frame count, GIF speed, and the bigger preview GIF's scale."],
