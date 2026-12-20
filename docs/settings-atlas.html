@@ -538,7 +538,13 @@ const S = [
   ["Even if not pixel art", [G, C], { gui: "🔍 pixel art › even if it doesn't look like pixel art", cli: "--pixel-art-anyway" }, "on / off", "off", "<code>--pixel-art --pixel-art-anyway</code>",
    "A picture over a megapixel and under half flat colour (a photo, a scan, a wall of box art) is refused before it's sent: pixel art measures 60 – 80 % flat. This cleans it anyway (minutes, a few GB). For a big JPEG the JPEG-to-JPEG-CLEAN-LARGE preset is usually right."],
  ]},
- { id: "anim", title: "Animation", note: "CLI only, experimental. Looping portrait gestures as a GIF.", rows: [
+ { id: "portraits", title: "Game portraits", note: "FLUX.2 klein: the small portraits of old role-playing games, still or moving.", rows: [
+  ["Look", [G, C], { gui: "🎞 Animate › Portrait loop › look", cli: "--portrait LOOK" }, "wasteland · bardstale · goldbox · vga · plain", "—", "<code>--portrait wasteland</code>", "The era's size, palette and way of shading. plain uses your own size and palette."],
+  ["Gestures", [G, C], { gui: "🎞 Animate › Portrait loop › Moves · in your own words", cli: "--animate LIST" }, "blink · talk · look · smoke · glow · growl · breathe, or your own words after a ;", "none (a still)", "<code>--animate \"blink,smoke; the candle flickers\"</code>", "Each runs on its own clock; only the pixels that change are repainted."],
+  ["Move a picture", [G, C], { gui: "click a picture › 🎞 Make it move", cli: "--animate-from PICTURE" }, "any pixel art", "—", "<code>--animate-from dwarf.png --animate blink</code>", "Everything that doesn't move stays the same to the pixel."],
+  ["Speed · rest", [G, C], { gui: "🎞 Animate › Portrait loop › Fine tuning › Speed · Rest", cli: "--anim-fps F · --anim-hold S" }, "pictures a second · seconds", "per gesture", "<code>--anim-hold 3</code>", "How fast a gesture plays, and how long it rests before it comes again."],
+ ]},
+ { id: "anim", title: "Animation (SDXL)", note: "Experimental. One looping gesture as a GIF, with the SDXL engine.", rows: [
   ["Gesture", [G, C], { gui: "🎞 Animate › Portrait loop › What moves", cli: "--animate GESTURE" }, "blink · talk · glow · smoke · breathe, or free text", "—", "<code>--animate \"smoke from cigar\"</code>", "What moves."],
   ["Region", [G, C], { gui: "🎞 Animate › Portrait loop › Where · Fine tuning › Region box", cli: "--anim-region WHAT · --anim-box L,T,R,B" }, "CLIPSeg text · box as fractions 0 – 1", "guessed", "<code>--anim-region \"the eyes\"</code>", "What gets masked and animated."],
   ["Frames · fps · hold", [G, C], { gui: "🎞 Animate › Portrait loop › Fine tuning › Frames · Speed · Hold", cli: "--anim-frames N · --anim-fps F · --anim-hold S" }, "2 (toggle) · 3 – 5 (motion) · fps any · seconds", "preset · 6 · 1.2", "<code>--anim-frames 4 --anim-fps 8</code>", "Motion frames, loop speed, rest time."],
@@ -549,6 +555,7 @@ const S = [
    "A strip per move. The character is painted standing first (NAME_ref.png); every frame is painted beside it on a two-cell picture, so it stays one character. Poses are OpenPose skeletons of a 3D stick figure (poses.py)."],
   ["Directions · facing · camera", [G, C], { gui: "🎞 Animate › Character › directions · facing · camera", cli: "--directions 1|4|8 · --facing WAY · --view side|topdown" }, "1 / 4 / 8 · right / left / front / back · side / topdown", "1 · right · side", "<code>--moves walk --directions 8 --view topdown</code>",
    "4 / 8 = a strip per direction (s e n w + diagonals). topdown tilts the camera 30° down. With the klein engine the left-facing sides are the right ones flipped. --moves stand --directions 8 = a turnaround."],
+  ["Repaint a frame", [G, C], { gui: "click a strip › 🎞 Frames › repaint · undo", cli: "--redo STRIP.png:N" }, "frame numbers from 1 · undo", "—", "<code>--redo knight_walk.png:4</code>", "klein strips only: that frame is painted again, the rest of the strip stays."],
   ["Effect", [G, C], { gui: "🎞 Animate › Effect", cli: "--effect KIND" }, "fire · explosion · sparkle · smoke", "—", "<code>\"green magic fire\" --effect fire</code>",
    "One sheet steered by looping depth shapes, each frame with its own prompt for its moment. Bright parts stay, black goes see-through."],
   ["Frames · speed · preview", [G, C], { gui: "🎞 Animate › Fine tuning › Frames · Speed · Preview GIF size", cli: "--anim-frames N · --anim-fps F · --anim-preview N" }, "1 – 16 · fps · 1 – 8", "per move (walk 6 at 8 fps, run 6 at 12…) · 4", "<code>--anim-frames 8 --anim-fps 10</code>", "Frame count, GIF speed, and the bigger preview GIF's scale."],

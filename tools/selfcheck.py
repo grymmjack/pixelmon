@@ -767,6 +767,72 @@ def main():
     e0, w0 = strip("e").crop((0, 0, 32, 32)), strip("w").crop((0, 0, 32, 32))
     check("--moves with klein: facing left is facing right flipped, frame by frame",
           strip("w").size == (192, 32) and ImageOps.mirror(e0).tobytes() == w0.tobytes() and e0.tobytes() != w0.tobytes())
+    # --redo: one frame painted again, the rest and the mirror image kept, undone
+    def cli(*args):
+        real_, argv_, sprites.klein_paint = sprites.klein_paint, sys.argv, fake
+        sys.argv = ["pixelmon", *args, "--no-open"]
+        buf_ = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf_), contextlib.redirect_stderr(buf_):
+                P.main()
+        except SystemExit:
+            pass
+        finally:
+            sys.argv, sprites.klein_paint = argv_, real_
+        return buf_.getvalue()
+    wide = []
+
+    def fake(a, tmp_, tag, prompt, seed, refs, size, old=fake):        # (a fatter figure, to tell a new frame by)
+        im, m = old(a, tmp_, tag, prompt, seed, refs, size)
+        wide.append(tag)
+        for d, c in ((ImageDraw.Draw(im), (200, 40, 40)), (ImageDraw.Draw(m), 255)):
+            d.rectangle((size[0] * .36, size[1] * .25, size[0] * .58, size[1] * .6), fill=c)
+        return im, m
+    was_e, was_w = strip("e"), strip("w")
+    cli("--redo", os.path.join(out, "k_walk_w.png") + ":3")
+    now_e, now_w = strip("e"), strip("w")
+    diff = [i for i in range(6) if was_e.crop((i * 32, 0, i * 32 + 32, 32)).tobytes() != now_e.crop((i * 32, 0, i * 32 + 32, 32)).tobytes()]
+    check("--redo: only that frame is new, and the direction facing left follows",
+          diff == [2] and len(wide) == 1 and all(ImageOps.mirror(now_e.crop((i * 32, 0, i * 32 + 32, 32))).tobytes()
+                                                 == now_w.crop((i * 32, 0, i * 32 + 32, 32)).tobytes() for i in range(6)), (diff, wide))
+    cli("--redo", os.path.join(out, "k_walk_e.png") + ":undo")
+    check("--redo STRIP:undo puts both strips back", strip("e").tobytes() == was_e.tobytes() and strip("w").tobytes() == was_w.tobytes())
+    said = [cli("--redo", os.path.join(out, x)) for x in ("k_walk_e.png:9", "k_idle_e.png:1", "k_walk_e.png")]
+    check("--redo says why it can't", "frames 1 to 6" in said[0] and "no recipe" in said[1] and "needs the strip" in said[2], said)
+    # --portrait: painted once, then only the pixels that change
+    import portrait
+
+    def fake(a, tmp_, tag, prompt, seed, refs, size):
+        calls.append((tag, seed, len(refs), prompt))
+        w, h = size
+        im, m = Image.new("RGB", size, (250, 120, 0)), Image.new("L", size, 0)
+        for d, c in ((ImageDraw.Draw(im), (200, 120, 90)), (ImageDraw.Draw(m), 255)):
+            d.rectangle((w * .3, h * .2, w * .7, h), fill=c)
+        ImageDraw.Draw(im).rectangle((w * .4, h * .35, w * .6, h * .42), fill=(90, 40, 20) if "closed" in prompt else (255, 255, 255))
+        if refs:                                     # klein's copy comes back a little lighter all over
+            im = im.point(lambda v: min(255, int(v * .95 + 12)))
+        return im, m
+    calls.clear()
+    out = os.path.join(tmp, "portraits")
+    cli("a raider", "--portrait", "wasteland", "--animate", "blink,breathe", "--seed", "4", "--name", "r", "--output-to", out, "--create-dirs")
+    still = np.asarray(Image.open(os.path.join(out, "r_s4.png")).convert("RGB"))
+    frames = np.asarray(Image.open(os.path.join(out, "r_s4_blink-breathe_frames.png")).convert("RGB"))
+    ega = {tuple(int(h.lstrip("#")[k:k + 2], 16) for k in (0, 2, 4)) for h in P._pal.ALL_PALETTES["EGA"]}
+    moved_ = np.nonzero((frames[:, 96:192] != still).any(2))
+    check("--portrait wasteland: 96x84 in EGA, one render and one per blink, only the eyes differ",
+          still.shape == (84, 96, 3) and {tuple(c) for c in frames.reshape(-1, 3).tolist()} <= ega and len(calls) == 2
+          and calls[1][2] == 1 and len(moved_[0]) and moved_[0].min() >= 27 and moved_[0].max() <= 36, (still.shape, len(calls)))
+    calls.clear()
+    cli("--animate-from", os.path.join(out, "r_s4.png"), "--animate", "blink", "--seed", "9", "--name", "again", "--output-to", out)
+    again = np.asarray(Image.open(os.path.join(out, "again_s9_blink_frames.png")).convert("RGB"))
+    check("--animate-from: no new portrait, its own pixels kept", len(calls) == 1 and (again[:, :96] == still).all(), len(calls))
+    t = portrait.timeline([portrait.GESTURES["blink"][1], portrait.GESTURES["smoke"][1]])
+    shown = {s[1] for s, _ in t}
+    check("portraits: gestures share one loop, each on its own clock",
+          5000 < sum(ms for _, ms in t) < 9000 and shown == {0, 1, 2, None} and {s[0] for s, _ in t} == {0, None}, len(t))
+    g = portrait.gestures("blink, smoke; the candle flickers")
+    check("portraits: known gestures by comma, your own words after a ;",
+          [x[0] for x in g] == ["blink", "smoke", "the-candle-flickers"] and g[2][1][0] == "the candle flickers", [x[0] for x in g])
     dot = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
     ImageDraw.Draw(dot).rectangle((10, 6, 20, 30), fill=(200, 40, 40, 255))
     idle = [np.asarray(f)[..., 3] > 0 for f in sprites.idle_frames(dot, 4)]

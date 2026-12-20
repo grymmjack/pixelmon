@@ -86,7 +86,7 @@ PIXEL = [
 ]
 # a sample seed picked from candidates (else 3000 + 13 x its place in the list); SDXL can't hold a regular grid
 # (checkerboard, diamond plate, office tiles came out as diagonal scraps at every wording), so none of those
-SEED_OF = {"WALL-WOOD-PLANKS": 5101, "FLOOR-WOODEN": 5100, "SKELETON-ENEMY": 6100, "ZOMBIE-ENEMY": 6200}
+SEED_OF = {"WALL-WOOD-PLANKS": 5101, "FLOOR-WOODEN": 5100, "SKELETON-ENEMY": 6100, "PORTRAIT-WASTELAND": 11, "ZOMBIE-ENEMY": 6200}
 # ---- GAME TEXTURES HD: name, note, surface words (--surface adds "seen straight on, even light…")
 HD = [
     ("HD-STONE-BRICK", "worn grey stone brick wall, dark mortar lines"),
@@ -141,6 +141,19 @@ PORTRAITS = [
     ("PORTRAIT-BLINK", "A portrait that blinks now and then.", "a grizzled space captain with a scar and a grey beard", "blink", ""),
     ("PORTRAIT-TALK", "A talking NPC portrait.", "a cheerful innkeeper with a bushy moustache", "talk", ""),
     ("PORTRAIT-CIGAR-SMOKE", "A noir detective, smoke rising from his cigar.", "a noir detective in a fedora with a cigar in his mouth", "smoke", "the cigar"),
+]
+# ---- game portraits with FLUX.2 klein: name, note, subject, look, gestures, own words
+LOOKS = [
+    ("PORTRAIT-WASTELAND", "Wasteland's look: 96 x 84, EGA, blinking and smoking on their own clocks.",
+     "a grizzled bearded raider with an eyepatch and a cigar in the mouth, green shirt", "wasteland", ["blink", "smoke"], ""),
+    ("PORTRAIT-BARDS-TALE", "Bard's Tale's look: 112 x 88, EGA in glowing colours.",
+     "an old bald pirate with a gold earring and a pipe in the mouth", "bardstale", ["blink", "smoke"], ""),
+    ("PORTRAIT-DRAGON", "A fire-breathing monster portrait (Bard's Tale's look).",
+     "a green dragon with yellow eyes and long fangs", "bardstale", ["blink"], "a jet of fire comes out of the mouth"),
+    ("PORTRAIT-GOLD-BOX", "The Gold Box games' look: 88 x 88, EGA, clean.",
+     "a stern dwarf fighter with a braided red beard and a horned helmet", "goldbox", ["blink", "look"], ""),
+    ("PORTRAIT-VGA-INNKEEPER", "A talking innkeeper in VGA: 96 x 96, 32 colours of its own.",
+     "a fat smiling innkeeper with a moustache and a red nose", "vga", ["blink", "talk"], ""),
 ]
 
 
@@ -255,6 +268,11 @@ def specs():
         a = dict(json.loads(json.dumps(AN_BASE)), mode="portrait", gesture=gesture, region=region)
         adv = {"animate": gesture, **({"anim_region": region} if region else {})}
         out.append(("GAME ANIMATION", name, note, f, {}, dict(a, active=True), form_params(f, adv), [lambda n: n.endswith(".gif"), plain]))
+    for name, note, subj, look, gest, words in LOOKS:
+        f = dict(BASE_FORM, engine="klein", colors="", subject=subj, kind="character portrait", negative="", outW=128, outH=128, despeckle=0)
+        a = dict(json.loads(json.dumps(AN_BASE)), mode="portrait", look=look, gest=gest, gesture=words)
+        req = {"prompt": subj, "engine": "klein", "portrait": {"look": look, "animate": "; ".join(x for x in (",".join(gest), words) if x)}}
+        out.append(("GAME ANIMATION", name, note, f, {}, dict(a, active=True), req, [lambda n: n.endswith("_x4.gif"), plain]))
     return out
 
 

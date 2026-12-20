@@ -28,6 +28,8 @@ pixelmon "a knight" --palette PICO-8 --size 32 --transparent
   true downscale to the size you ask for (`--size`, `--out` up to 4096), palette-locked and cleaned up.
 - **A second engine, FLUX.2 klein** (`--engine klein`): follows long prompts (who, where, doing what), draws
   better, 4 steps; each picture in a palette made for it (`--colors`). See [Engines](#engines--sdxl-or-flux2-klein---engine).
+- **Game portraits that move** (`--portrait wasteland --animate blink,smoke`): the small EGA / VGA portraits of old
+  role-playing games. Or make a picture you have blink, talk and smoke (`--animate-from`).
 - **56 bundled palettes** (PICO-8, NES, ENDESGA-32, DawnBringer, EGA, C64, Game Boy…), a custom hex
   palette, or **an old sprite's own colours** (`--palette-from`). Perceptual (OKLab) colour matching.
 - **13 dithers** (Bayer 2–16, clustered, Floyd-Steinberg, Jarvis, Stucki, Atkinson, Sierra…) with an
@@ -87,7 +89,7 @@ pixelmon "a knight" --palette PICO-8 --size 32 --transparent
   walls, floors, ceilings that tile; doors, paintings, posters, banners, stained glass),
   **GAME TEXTURES HD** (512 px tiling materials with height / normal / rough / AO maps) and
   **GAME ANIMATION** (🎞 Animate presets: platformer heroes and enemies, 4-way RPG walkers, an 8-way
-  turnaround, fire / explosion / smoke / sparkle effects, portrait loops); import/export as `.zip`.
+  turnaround, fire / explosion / smoke / sparkle effects, portraits that blink, talk and smoke); import/export as `.zip`.
 - **Gallery** with search, filter chips, ★ ratings, **Load** / **Again**, and backups;
   **Queue** with live progress, logs and real cancelling on the GPU.
 - **🎚 Sets**: N takes per sprite beside the one the game has now — pick, flag, re-roll, then
@@ -504,7 +506,42 @@ by editing `styles.json` (`{"name": {"prompt": "...", "negative": "..."}}`).
 **Workflow tip:** explore with `--fast`, then re-run the `--seed` you liked
 *without* `--fast` for the full-quality keeper.
 
-### EGA / Wasteland portrait look
+### Game portraits, still and moving (`--portrait`)
+
+The small encounter portraits of old role-playing games, painted by FLUX.2 klein.
+
+```bash
+pixelmon "a raider with an eyepatch and a cigar in the mouth" --portrait wasteland --animate blink,smoke
+pixelmon "a green dragon" --portrait bardstale --animate "blink; a jet of fire comes out of the mouth"
+pixelmon "a stern dwarf fighter" --portrait goldbox -n 6                      # six stills to pick from
+pixelmon --animate-from dwarf_s12.png --animate look,blink                    # then move the one you like
+```
+
+| Look | Size | Colours |
+|---|---|---|
+| `wasteland` | 96×84 | EGA, hard black shadows, bright flat backdrop |
+| `bardstale` | 112×88 | EGA, glowing pink / violet / cyan light |
+| `goldbox` | 88×88 | EGA, clean and flat |
+| `vga` | 96×96 | its own 32 |
+| `plain` | `--size` (128) | `--palette`, or its own 32 |
+
+`--size` and `--palette` override a look's own.
+
+**How it moves.** The portrait is painted once. For each gesture klein looks at it and paints the same picture with
+one change ("the eyes are closed"); only the pixels that really changed are kept, as a layer over the portrait. So
+nothing else flickers, and each gesture runs on its own clock: a blink now and then, smoke all the time.
+
+- **Gestures:** `blink talk look smoke glow growl breathe`, several with commas. Your own words work too, with `;`
+  between them: `--animate "blink; the candle flame flickers"`. Each picture is a render of about 10 s on an RTX 3070
+  (blink 1, smoke 2, talk 2, your own 2, breathe none).
+- **`--animate-from PICTURE`** moves a picture you have: a portrait made here, or any pixel art (one saved enlarged is
+  read at its true size). A picture over 256 px is made small first.
+- **Saved:** `NAME_sSEED.png`, and with gestures a `.gif`, a bigger `_x4.gif` and `_frames.png` (every picture in a
+  row, for a game). klein's full-size painting stays in a hidden `.full/` folder beside them, for `--animate-from`.
+- **Look it over:** pale skin often turns plain white in EGA (say "tanned"), and klein sometimes ignores a change; it
+  tries three times, then leaves that picture out and says so.
+
+### EGA / Wasteland portrait look (SDXL)
 
 The vibrant 16-color **EGA / Wasteland** aesthetic — bold black outlines,
 *purposeful* ordered dithering, saturated colors, like the 1988 game *Wasteland* —
@@ -797,6 +834,17 @@ or the weapon changes length (more often with `--directions`; another `--seed` h
 character human proportions.
 `--pose-strength` and `--pose-end` do nothing here; `--fill` is 0.7.
 
+**One frame came out wrong?** Paint just that one again:
+
+```bash
+pixelmon --redo knight_attack_e.png:3       # a new frame 3 (from 1; 2,5 for two): ~10 s
+pixelmon --redo knight_attack_e.png:undo    # back to the strip before (again: forward)
+```
+
+The other frames stay as they are, your own touch-ups too. The GIFs and the mirrored direction follow. It works from a
+hidden `.anim/` folder beside the strips, so keep that with them. In the GUI: click a strip or its GIF, then **🎞 Frames**.
+A fault in the standing picture (`NAME_ref.png`, `NAME_turnaround.png`) is in every frame: start over with another `--seed`.
+
 **With SDXL**, how a character stays one character:
 
 1. **The character is painted once, standing** (`NAME_ref.png`), at full size on a grey backdrop.
@@ -857,9 +905,10 @@ pixelmon --maps-from crate.png --tile                                           
   which made burnt, blobby textures.) A tiling picture is resized with its edges wrapped, so the seam
   survives, and its 3×3 check is made after.
 
-### Animation (experimental)
+### Animation with SDXL (experimental)
 
-`--animate` makes a **looping portrait-gesture GIF**, the way the original Wasteland
+For portraits, [`--portrait`](#game-portraits-still-and-moving---portrait) with klein draws small motion far better.
+Without it (and without `--engine klein`), `--animate` makes a **looping portrait-gesture GIF**, the way the original Wasteland
 portraits animated: generate one base portrait, then re-paint *only* a small masked
 region across a few frames while the rest stays frozen. It auto-masks the region
 with text-prompted segmentation (CLIPSeg), so it understands `"the cigar"` /
@@ -1113,8 +1162,12 @@ local copy at `/docs/3d-guide.html`).
     idle, attack, hurt, death, jump, stand), and choose directions (1 / 4 / 8), facing, camera (side or
     top-down) and frame size. It shows how many pictures that is and about how long it takes.
   - **💥 Effect:** fire, explosion, sparkle or smoke, with an optional look ("green magic fire").
-  - **🙂 Portrait loop:** the picture in the prompt box with one part moving (blink, talk, glow,
-    smoke, breathe), the old `--animate`.
+  - **🙂 Portrait loop:** pick a **look** (Wasteland, Bard's Tale, Gold Box, VGA) and tick what moves (blink, talk,
+    smoke…), or say it in your own words: FLUX.2 klein paints whoever is in the prompt box. Tick nothing for a still.
+    "The form's settings (SDXL)" is the older way, one gesture with the form's LoRA.
+
+  In the picture viewer, **🎞 Make it move** brings any picture here, and **🎞 Frames** (on a klein strip or its GIF)
+  repaints the frames you pick, with undo.
 
   **Fine tuning** holds frames, speed, character height, backdrop, colour lock and pose strength.
   Characters are painted by the form's Engine (FLUX.2 klein is better and twice as fast). Character and effect jobs
@@ -1432,6 +1485,7 @@ pixelmon/
 ├── pixelmon.py                the CLI brains (talks to ComfyUI's API); `pixelmon --version`
 ├── animate.py                 experimental --animate engine (region inpaint + CLIPSeg auto-mask → GIF)
 ├── sprites.py                 --moves / --effect: sprite animation (SDXL: per-frame inpaint; klein: pose + character pictures; strips + GIFs)
+├── portrait.py                --portrait / --animate with klein: game portraits, still and moving
 ├── poses.py                   the 3D stick figure: moves, directions, OpenPose drawing
 ├── textures.py                --surface / --flatten / --maps: seam-safe resize, even light, material maps
 ├── sheet.py                   --sheet: contact sheets

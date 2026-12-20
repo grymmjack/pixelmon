@@ -642,6 +642,16 @@ fieldset.closed { padding-bottom: 2px; }
   background: rgba(0,0,0,.6); border: 1px solid var(--line); color: var(--text); cursor: pointer; }
 .ref.depth { box-shadow: 0 0 0 2px var(--accent2) inset; }
 
+/* ---- frames of a sprite strip, portraits ---- */
+.lb-strip{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.lb-frame{position:relative;width:64px;height:64px;padding:0;border:2px solid var(--line);border-radius:4px;background-color:var(--bg);background-repeat:no-repeat;image-rendering:pixelated;cursor:pointer}
+.lb-frame i{position:absolute;left:3px;top:1px;font-style:normal;font-size:11px;color:var(--dim)}
+.lb-frame.on{border-color:var(--accent)}
+.lb-frame:disabled{opacity:.45;cursor:not-allowed}
+.lb-frame:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.lb-strip-go{display:flex;gap:6px}
+.lb-strip-say{font-size:12px;color:var(--dim);margin-top:6px}
+.anim-from img{height:64px;max-width:120px;object-fit:contain;image-rendering:pixelated}
 /* ---- lightbox ---- */
 .lb { position: fixed; inset: 0; background: rgba(0,0,0,.88); display: grid; grid-template-columns: 1fr 360px; z-index: 10; }
 @media (max-width: 900px) { .lb { grid-template-columns: 1fr; grid-template-rows: 1fr auto; } }
@@ -1310,12 +1320,23 @@ dialog.browse[open] { display: grid; grid-template-rows: auto auto auto minmax(0
       </div>
 
       <div class="anim-body" data-apanel="portrait">
-        <p class="anim-note">Renders the picture in the prompt box, then repaints one small part of it frame by frame: a blink, a glow, rising smoke. The rest stays still. Works best on portraits.</p>
+        <p class="anim-note" id="anPortNote"></p>
+        <div class="steer-top anim-from hidden" id="anFrom">
+          <img id="anFromImg" alt="the picture to move"><span>moving <b id="anFromName"></b></span>
+          <button type="button" class="btn small" id="anFromClear" title="paint a new portrait instead">✕ a new one instead</button>
+        </div>
+        <div class="steer-top" id="anLookWrap">
+          <span>look <select id="anLook"></select></span>
+        </div>
+        <div class="steer-top" id="anGestRow">
+          <span class="anim-lbl">Moves</span>
+          <div class="chips" id="anGests"></div>
+        </div>
         <div class="steer-top">
-          <label class="anim-wide">What moves
+          <label class="anim-wide"><span id="anGestureLbl">What moves</span>
             <input type="text" id="anGesture" list="anGestures" placeholder="blink / talk / glow / smoke / breathe, or your own words" autocomplete="off"></label>
           <datalist id="anGestures"><option>blink</option><option>talk</option><option>glow</option><option>smoke</option><option>breathe</option></datalist>
-          <label class="anim-wide">Where (optional)
+          <label class="anim-wide" id="anRegionWrap">Where (optional)
             <input type="text" id="anRegion" placeholder="the eyes / the cigar — guessed from the gesture" autocomplete="off"></label>
         </div>
       </div>
@@ -1491,11 +1512,17 @@ dialog.browse[open] { display: grid; grid-template-rows: auto auto auto minmax(0
         title="extrude:DEPTH (times its width), plus ,SHARE:DEPTH to make the top SHARE of it thinner (a monitor on a desk: extrude:0.55,0.42:0.18); or lathe, lathe:24 (segments round)">
       <i class="help" data-help="threed">i</i><a class="t3-guide" href="https://claude.ai/artifact/XpPiZXs79wUHHXJ2zTq8ou" target="_blank" rel="noopener"
         title="3D field guide for 2D artists">new to 3D? ↗</a><span id="lb3dModels"></span></div>
+    <div class="lb-3d hidden" id="lbFrames"><b>🎞 Frames</b>
+      <div class="lb-strip" id="lbStrip"></div>
+      <div class="lb-strip-go"><button class="btn" id="lbRedo" title="paint the picked frames again with a new seed: the strip, its GIFs and the mirrored direction are updated in place">↻ repaint frame</button>
+        <button class="btn" id="lbUndo" title="back to the strip before the last repaint (again: forward)">↶ undo</button></div>
+      <div class="lb-strip-say" id="lbStripSay" aria-live="polite"></div></div>
     <div class="lb-3d" id="lbUp"><b>🔍 Upscale</b><span class="up-ctl" data-up-where="lb"></span>
       <button class="btn" id="lbUpGo" title="repair JPEG damage and / or enlarge this picture with an upscale model on the render server — a new picture, this one stays">🔍 upscale</button>
       <i class="help" data-help="upscale">i</i></div>
     <div class="lb-actions">
       <button class="btn hidden" id="lbTiled" title="show this texture repeated 3×3 to check the seams">▦ 3×3 seam check</button>
+      <button class="btn" id="lbMove" title="FLUX.2 klein makes this picture blink, talk, smoke… and keeps every other pixel">🎞 Make it move</button>
       <button class="btn" id="lbEvolve">🧬 Evolve from this</button>
       <button class="btn" id="lbParent">Use as parent (tune sliders first)</button>
       <button class="btn" id="lbPreset">Save as preset</button>
@@ -2903,8 +2930,21 @@ const AN_FINE = {
     ["anim_res", "Resolution", "number", { min: 512, max: 1024, step: 64 }, "768", "Bigger = more detail in the moving part, slower."],
   ],
 };
+AN_FINE.klein = [                                     // portraits with FLUX.2 klein
+  ["count", "How many", "number", { min: 1, max: 16, step: 1 }, "1", "Each a different seed."],
+  ["fps", "Speed (pictures a second)", "number", { min: 1, max: 30, step: 1 }, "per gesture", "How fast the pictures of a gesture follow each other."],
+  ["hold", "Rest (s)", "number", { min: 0.1, max: 10, step: 0.1 }, "per gesture", "How long each gesture rests before it comes again."],
+  ["preview", "Preview GIF size", "number", { min: 1, max: 8, step: 1 }, "4", "Also saves the GIF this many times bigger to look at; 1 = none."],
+];
+const AN_LOOKS = [["wasteland", "Wasteland — 96×84, EGA"], ["bardstale", "Bard's Tale — 112×88, EGA, glowing colours"],
+  ["goldbox", "Gold Box — 88×88, EGA, clean"], ["vga", "VGA — 96×96, its own 32 colours"], ["plain", "No look — the form's size and palette"]];
+const AN_GESTURES = [["blink", "😉 blink"], ["talk", "💬 talk"], ["look", "👀 look around"], ["smoke", "🚬 smoke"], ["glow", "✨ glowing eyes"],
+  ["growl", "😬 growl"], ["breathe", "🫁 breathe"]];
+// portraits: klein when a look is chosen, a finished picture is moved, or it's the form's Engine; else the SDXL way
+const anPortK = () => AN.mode === "portrait" && !!(AN.from || AN.look || readForm().engine === "klein");
+const anFineKey = () => anPortK() ? "klein" : AN.mode;
 const AN_DEFAULTS = { mode: "moves", char: "", moves: ["walk"], dirs: "1", facing: "right", view: "side", size: 64,
-  effect: "fire", fxlook: "", fxsize: 48, gesture: "", region: "", seed: "", name: "", fine: {} };
+  effect: "fire", fxlook: "", fxsize: 48, gesture: "", region: "", look: "", gest: ["blink"], from: null, seed: "", name: "", fine: {} };
 const AN = Object.assign(JSON.parse(JSON.stringify(AN_DEFAULTS)), store.get("anim", {}));
 for (const m of Object.keys(AN_FINE)) AN.fine[m] = AN.fine[m] || {};
 const anSave = () => store.set("anim", AN);
@@ -2916,6 +2956,7 @@ function anSnap() {
 function anApply(a) {
   const { active, ...rest } = a || {};
   Object.assign(AN, JSON.parse(JSON.stringify(AN_DEFAULTS)), rest);
+  if (!rest.gest && rest.gesture) AN.gest = [];        // saved before there were chips: only what its text says
   for (const m of Object.keys(AN_FINE)) AN.fine[m] = { ...((rest.fine || {})[m] || {}) };
   anSave();
   if (active) switchTab("anim"); else if (!$("animPane").classList.contains("hidden")) animRender();
@@ -2931,6 +2972,13 @@ function anFromJob(p) {        // a finished Animate job -> the tab's settings t
       facing: s.facing || "right", view: s.view || "side", size: +s.size || 64 });
     else Object.assign(a, { effect: s.effect || "fire", fxlook: raw, fxsize: +s.size || 48 });
     a.fine[a.mode] = fine;
+  } else if (p.portrait) {
+    const q = p.portrait, fine = {}, parts = (q.animate || "").split(";").map(x => x.trim()).filter(Boolean);
+    const known = x => x.split(",").every(g => AN_GESTURES.some(([k]) => k === g.trim()));
+    for (const [k] of AN_FINE.klein) if (q[k] !== undefined && q[k] !== "") fine[k] = q[k];
+    Object.assign(a, { mode: "portrait", look: q.src ? "" : q.look || "plain", from: q.src || null, seed: p.seed >= 0 ? String(p.seed) : "", name: p.name || "",
+      gest: parts.filter(known).flatMap(x => x.split(",").map(g => g.trim())), gesture: parts.filter(x => !known(x)).join("; ") });
+    a.fine.klein = fine;
   } else {                     // a portrait loop: the gesture rode in the Advanced overrides
     const ad = p.adv || {}, fine = {};
     for (const [k] of AN_FINE.portrait) if (ad[k] !== undefined && ad[k] !== "") fine[k] = ad[k];
@@ -2942,13 +2990,22 @@ function anFromJob(p) {        // a finished Animate job -> the tab's settings t
 function anSummary(a) {
   if (!a || !a.active) return "";
   if (a.mode === "effect") return `🎞 ${a.effect}${a.fxlook ? " · " + a.fxlook : ""} · ${a.fxsize}px`;
-  if (a.mode === "portrait") return `🎞 portrait loop · ${a.gesture}`;
+  if (a.mode === "portrait") {
+    const look = AN_LOOKS.find(l => l[0] === a.look);
+    return `🎞 portrait${look && a.look !== "plain" ? " · " + look[1].split(" — ")[0] : " loop"} · ${[...(a.look || a.from || !a.gesture ? a.gest || [] : []), a.gesture].filter(Boolean).join(", ") || "still"}`;
+  }
   return `🎞 ${(a.moves || []).join(", ")}${a.dirs !== "1" ? ` · ${a.dirs} dirs` : ""}${a.view === "topdown" ? " · top-down" : ""} · ${a.size}px`;
 }
 let anWired = false;
-function anFineVal(k) { const v = AN.fine[AN.mode][k]; return v === undefined || v === "" ? undefined : v; }
+function anFineVal(k) { const v = AN.fine[anFineKey()][k]; return v === undefined || v === "" ? undefined : v; }
 function anEstimate() {
   if (AN.mode === "effect") return "one render · about a minute";
+  if (anPortK()) {                                     // the portrait, then a picture or two per gesture
+    const per = { blink: 1, talk: 2, look: 2, smoke: 2, glow: 2, growl: 1, breathe: 0 };
+    const n = ((AN.from ? 0 : 1) + AN.gest.reduce((t, g) => t + (per[g] ?? 0), 0) + AN.gesture.split(";").filter(x => x.trim()).length * 2) * (AN.from ? 1 : anFineVal("count") || 1);
+    const s = n * 11;
+    return n ? `${n} render${n > 1 ? "s" : ""} · about ${s < 90 ? `${Math.max(10, Math.round(s / 10) * 10)} seconds` : `${Math.round(s / 60)} minutes`} on an RTX 3070` : "no render needed";
+  }
   if (AN.mode === "portrait") return "a base picture, then a frame at a time · a minute or two";
   const d = +AN.dirs, fr = anFineVal("frames");
   const moves = AN_MOVES.filter(m => AN.moves.includes(m[0]));
@@ -2973,13 +3030,29 @@ function animRender() {
   $("anSeed").value = AN.seed; $("anName").value = AN.name;
   $("anFacingWrap").classList.toggle("hidden", AN.dirs !== "1");
   $("anMovesHint").textContent = AN.dirs !== "1" ? "a turnaround is made first; each direction copies its own side" : "";
+  const pk = anPortK();
+  $("anLook").innerHTML = (f.engine === "klein" ? "" : `<option value="">The form's settings (SDXL)</option>`)
+    + AN_LOOKS.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("");
+  $("anLook").value = AN.look || (f.engine === "klein" ? "plain" : "");
+  $("anLookWrap").classList.toggle("hidden", !!AN.from);
+  $("anGests").innerHTML = AN_GESTURES.map(([k, label]) => `<span class="chip ${AN.gest.includes(k) ? "on" : ""}" data-agest="${k}" role="button" tabindex="0" aria-pressed="${AN.gest.includes(k)}">${label}</span>`).join("");
+  $("anGestRow").classList.toggle("hidden", !pk); $("anRegionWrap").classList.toggle("hidden", pk);
+  $("anGestureLbl").textContent = pk ? "…or in your own words" : "What moves";
+  $("anGesture").placeholder = pk ? "the candle flame flickers; smoke rises from the gun barrel" : "blink / talk / glow / smoke / breathe, or your own words";
+  $("anFrom").classList.toggle("hidden", !AN.from);
+  if (AN.from) { $("anFromImg").src = `/files/${encodeURIComponent(AN.from.dir)}/${encodeURIComponent(AN.from.file)}`; $("anFromName").textContent = AN.from.file; }
+  $("anPortNote").textContent = AN.from ? "FLUX.2 klein looks at this picture and repaints only what moves. Everything else stays the same to the pixel."
+    : pk ? "FLUX.2 klein paints whoever is in the prompt box, then only what moves. Each gesture runs on its own clock, as the old games did. Pick none for a still portrait."
+    : "Renders the picture in the prompt box, then repaints one small part of it frame by frame: a blink, a glow, rising smoke. The rest stays still. Works best on portraits.";
+  $("anGo").textContent = pk && !AN.from && !AN.gest.length && !AN.gesture.trim() ? "🙂 Paint the portrait" : "🎞 Animate";
   const lora = f.lora === "(none)" ? "no LoRA" : (META && META.presets && META.presets[f.lora] ? META.presets[f.lora].label : (f.lora || "").replace(".safetensors", "")) || "the default LoRA";
-  $("anUses").textContent = AN.mode === "portrait" ? "uses the prompt box and its settings"
+  $("anUses").textContent = AN.from ? "" : pk ? (($("anLook").value === "plain") ? "uses the prompt box, and the form's size and palette" : "uses the prompt box; the look brings its size and colours")
+    : AN.mode === "portrait" ? "uses the prompt box and its settings"
     : `${anKlein() ? "painted by FLUX.2 klein (the form's Engine)" : `uses the form's ${lora}`}${f.palette && !["none", "random"].includes(f.palette) ? ` and the ${f.palette} palette` : ""}`;
   const klein = anKlein();
-  $("anFineGrid").innerHTML = AN_FINE[AN.mode].filter(([k]) => !(klein && k.startsWith("pose_"))).map(([k, label, type, o, def, why]) => {
+  $("anFineGrid").innerHTML = AN_FINE[anFineKey()].filter(([k]) => !(klein && k.startsWith("pose_")) && !(AN.from && k === "count")).map(([k, label, type, o, def, why]) => {
     if (klein && k === "fill") def = "0.7";
-    const v = AN.fine[AN.mode][k];
+    const v = AN.fine[anFineKey()][k];
     let ctl;
     if (type === "select") ctl = `<select data-anfine="${k}"><option value="">default</option>${o.map(x => `<option ${x === v ? "selected" : ""}>${x}</option>`).join("")}</select>`;
     else if (type === "check") ctl = `<label class="inline" style="margin:0"><input type="checkbox" data-anfine="${k}" ${v !== false ? "checked" : ""}> on</label>`;
@@ -2998,34 +3071,59 @@ function anWire() {
   document.querySelectorAll(".anim-mode").forEach(b => b.onclick = () => { AN.mode = b.dataset.amode; anSave(); $("anErr").textContent = ""; animRender(); });
   const toggle = el => {
     if (el.dataset.amove) { const k = el.dataset.amove; AN.moves = AN.moves.includes(k) ? AN.moves.filter(x => x !== k) : [...AN.moves, k]; }
+    if (el.dataset.agest) { const k = el.dataset.agest; AN.gest = AN.gest.includes(k) ? AN.gest.filter(x => x !== k) : [...AN.gest, k]; }
     if (el.dataset.afx) AN.effect = el.dataset.afx;
     anSave(); animRender();
   };
-  for (const box of ["anMoves", "anEffects"]) {
+  for (const box of ["anMoves", "anEffects", "anGests"]) {
     $(box).onclick = e => { const c = e.target.closest(".chip"); if (c) toggle(c); };
     $(box).onkeydown = e => { const c = e.target.closest(".chip"); if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(c); } };
   }
   const bind = (id, key, num) => $(id).addEventListener("input", () => { AN[key] = num ? (+$(id).value || "") : $(id).value; keep(); });
   bind("anChar", "char"); bind("anFxLook", "fxlook"); bind("anGesture", "gesture"); bind("anRegion", "region"); bind("anName", "name");
   $("anSeed").addEventListener("input", () => { AN.seed = $("anSeed").value; keep(); });
-  for (const [id, key] of [["anDirs", "dirs"], ["anFacing", "facing"], ["anView", "view"], ["anSize", "size"], ["anFxSize", "fxsize"]])
+  for (const [id, key] of [["anDirs", "dirs"], ["anFacing", "facing"], ["anView", "view"], ["anSize", "size"], ["anFxSize", "fxsize"], ["anLook", "look"]])
     $(id).onchange = () => { AN[key] = $(id).value; anSave(); animRender(); };
   $("anFineGrid").addEventListener("change", e => {
     const el = e.target.closest("[data-anfine]"); if (!el) return;
-    const k = el.dataset.anfine, F = AN.fine[AN.mode];
+    const k = el.dataset.anfine, F = AN.fine[anFineKey()];
     if (el.type === "checkbox") { if (el.checked) delete F[k]; else F[k] = false; }
     else if (el.value === "") delete F[k];
     else F[k] = el.type === "number" ? +el.value : el.value.trim();
     anSave(); animRender();
   });
   $("anFromPrompt").onclick = () => { const sub = ($("subject").value || "").trim(); if (!sub) return $("anErr").textContent = "The prompt box is empty."; AN.char = sub; anSave(); animRender(); };
+  $("anFromClear").onclick = () => { AN.from = null; anSave(); animRender(); };
+  $("anGesture").addEventListener("change", () => animRender());
   $("anGo").onclick = anGo;
+}
+// 🎞 from the lightbox: a finished picture, to be moved by klein
+function anMovePicture(job, o) {
+  AN.mode = "portrait"; AN.from = { dir: job.dir, file: o.file, who: (job.params.form || {}).subject || "" };
+  if (!AN.gest.length && !AN.gesture) AN.gest = ["blink"];
+  anSave(); closeLb(); switchTab("anim");
 }
 async function anGo() {
   const err = m => { $("anErr").textContent = m || ""; };
   err();
-  const f = readForm(), F = AN.fine[AN.mode], seed = AN.seed === "" ? -1 : +AN.seed;
+  const f = readForm(), F = AN.fine[anFineKey()], seed = AN.seed === "" ? -1 : +AN.seed;
   if (seed !== -1 && !(seed >= 0)) return err("The seed is a whole number (blank = random).");
+  if (anPortK()) {
+    const who = AN.from ? AN.from.who || "" : f.subject.trim();
+    if (!AN.from && !who) return err("Write who it is in the prompt box first.");
+    const parts = AN.gesture.split(";").map(x => x.trim()).filter(Boolean), isG = x => AN_GESTURES.some(g => g[0] === x.toLowerCase());
+    const gest = AN_GESTURES.map(g => g[0]).filter(k => AN.gest.includes(k) || parts.some(x => x.toLowerCase() === k));   // ("blink" typed and ticked: once)
+    const moves = [gest.join(","), ...parts.filter(x => !isG(x))].filter(Boolean).join("; ");
+    if (AN.from && !moves) return err("Pick what moves, or say it in your own words.");
+    const look = AN.look || "plain", base = params(f);
+    const p = { prompt: who, engine: "klein", lora: "", palette: f.palette, colors: f.colors, out: base.out, seed, n: 1, name: AN.name.trim(), form: f,
+      ...((base.adv || {}).custom_hex ? { adv: { custom_hex: base.adv.custom_hex } } : {}),
+      portrait: { ...(AN.from ? { src: AN.from } : { look }), animate: moves, ...Object.fromEntries(Object.entries(F).filter(([k, v]) => v !== "" && v !== undefined && !(AN.from && k === "count"))) },
+      label: `🙂 ${AN.from ? AN.from.file.replace(/\.png$/, "") : look === "plain" ? "portrait" : AN_LOOKS.find(l => l[0] === look)[1].split(" — ")[0]}${moves ? " · " + moves : ""}`,
+      ...(RSRV.size ? { servers: [...RSRV] } : {}) };
+    try { await api("/api/render", p); switchTab("queue"); poll(); } catch (e) { err(e.message || e); }
+    return;
+  }
   if (AN.mode === "portrait") {
     if (!AN.gesture.trim()) return err("Say what moves: blink, talk, glow, smoke, breathe, or your own words.");
     const p = params(f);
@@ -3621,7 +3719,7 @@ const starsHtml = (dir, file, r) => `<span class="stars" data-rdir="${esc(dir)}"
   `<button type="button" class="${n <= r ? "on" : ""}" data-stars="${n}" aria-label="${n} star${n > 1 ? "s" : ""}">★</button>`).join("")}</span>`;
 function galleryActs(job, o) {
   return `<div class="gacts">${starsHtml(job.dir, o.file, (job.ratings || {})[o.file] || 0)}
-    <a class="btn small" href="${fileUrl(job, o)}?download" download="${esc(o.file)}" title="download ${esc(o.file)}">⬇</a>
+    <a class="btn small" href="${fileUrl(job, o).split("?")[0]}?download" download="${esc(o.file)}" title="download ${esc(o.file)}">⬇</a>
     <button type="button" class="btn small" data-gload="${esc(job.id)}" data-gfile="${esc(o.file)}" title="load these settings (and this seed) into the form">Load</button>
     <button type="button" class="btn small" data-gagain="${esc(job.id)}" data-gfile="${esc(o.file)}" title="render these settings again with a new seed">Again</button>
     ${job.started && job.finished ? `<span class="gtook" title="how long the render took">${fmtT(job.finished - job.started)}</span>` : ""}</div>`;
@@ -4541,7 +4639,7 @@ function snapshotOfJob(job, o) {
       mask: null, sketch: null, active: true } } : {}) };
   }
   const p = job.params, f = { ...(p.form || {}), seed: o.seed ?? "", seedLock: o.seed != null };
-  const anim = p.sprite || (p.adv && p.adv.animate) ? anFromJob(p) : undefined;
+  const anim = p.sprite || p.portrait || (p.adv && p.adv.animate) ? anFromJob(p) : undefined;
   return { form: f, ...(anim ? { anim } : {}),
     steer: { ...STEER, use: !!(p.steer && p.steer.length), sel: [...(p.steer || [])], strength: p.steer_strength ?? STEER.strength,
              weight: p.steer_weight_type || STEER.weight, combine: p.steer_combine || STEER.combine },
@@ -7193,7 +7291,8 @@ async function sweep() {
 }
 
 // ---------------- queue & gallery ----------------
-const fileUrl = (job, o) => `/files/${encodeURIComponent(job.dir)}/${encodeURIComponent(o.file)}`;
+const FILE_V = {};                                       // files rewritten in place (a repainted frame): their version, so the browser reloads them
+const fileUrl = (job, o) => { const k = `/files/${encodeURIComponent(job.dir)}/${encodeURIComponent(o.file)}`; return FILE_V[k] ? `${k}?v=${FILE_V[k]}` : k; };
 function thumbHtml(job, o, scale, caption, opt = {}) {
   return `<div class="thumb" data-job="${job.id}" data-file="${o.file}">
     <img src="${fileUrl(job, o)}" loading="lazy" onload="fitThumb(this)" alt="">${oiBtn(null)}
@@ -7381,7 +7480,9 @@ function openLb(jobId, file, stack) {
   const many = lbStack.length > 1;
   $("lbPrev").classList.toggle("hidden", !many); $("lbNext").classList.toggle("hidden", !many);
   $("lbImg").src = fileUrl(job, o);
-  $("lbDownload").href = fileUrl(job, o) + "?download"; $("lbDownload").setAttribute("download", o.file);
+  lbFrames(job, o);
+  $("lbMove").classList.toggle("hidden", !/\.png$/i.test(o.file) || !!job.params.sprite || /_frames\.png$/.test(o.file));
+  $("lbDownload").href = fileUrl(job, o).split("?")[0] + "?download"; $("lbDownload").setAttribute("download", o.file);
   $("lbTiled").classList.toggle("hidden", !o.tiled); $("lbTiled").classList.remove("on");
   palFill($("lbPal"), job.dir, o.file, 256);
   $("lbTitle").textContent = (job.label || `seed ${o.seed ?? "?"}`) + (many ? `   ·   ${lbIdx + 1} / ${lbStack.length}` : "");
@@ -7402,6 +7503,58 @@ function openLb(jobId, file, stack) {
   $("lbCmd").textContent = job.command.replace(/ --seed \d+/, "").replace(/ -n \d+/, "") + (o.seed != null ? ` --seed ${o.seed}` : "");
   $("lb").classList.remove("hidden"); setZoom(lbZoom);
 }
+// 🎞 the frames of a klein sprite strip: pick the odd one out and have it painted again
+let LBF = { sel: new Set(), busy: false };
+async function lbFrames(job, o) {
+  const box = $("lbFrames"), s = job.params.sprite;
+  box.classList.add("hidden");
+  if (!s || job.params.engine !== "klein") return;
+  let r;
+  try { r = await api(`/api/anim/strip?dir=${encodeURIComponent(job.dir)}&file=${encodeURIComponent(o.file)}`); } catch { return; }
+  if (!lbItem || lbItem.o !== o || !r.strip) return;
+  Object.assign(LBF, { info: r, key: job.dir + "/" + r.strip, sel: LBF.key === job.dir + "/" + r.strip ? LBF.sel : new Set() });
+  box.classList.remove("hidden");
+  lbStripDraw();
+}
+function lbStripDraw() {
+  const r = LBF.info, job = lbItem && lbItem.job; if (!r || !job) return;
+  const k = Math.min(60 / r.frame[0], 60 / r.frame[1]), url = fileUrl(job, { file: r.strip });
+  $("lbStrip").innerHTML = r.painted.map((can, i) => `<button type="button" class="lb-frame ${LBF.sel.has(i + 1) ? "on" : ""}" data-frame="${i + 1}" ${can && !LBF.busy ? "" : "disabled"}
+    aria-pressed="${LBF.sel.has(i + 1)}" aria-label="frame ${i + 1}" title="${can ? `frame ${i + 1}` : `frame ${i + 1} is the standing picture itself`}"
+    style="background-image:url('${url}');background-size:${r.frame[0] * r.count * k}px ${r.frame[1] * k}px;background-position:${-i * r.frame[0] * k + (60 - r.frame[0] * k) / 2}px ${(60 - r.frame[1] * k) / 2}px"><i>${i + 1}</i></button>`).join("");
+  const n = LBF.sel.size;
+  $("lbRedo").textContent = n > 1 ? `↻ repaint ${n} frames` : "↻ repaint frame";
+  $("lbRedo").disabled = LBF.busy || !n; $("lbUndo").disabled = LBF.busy || !r.undo;
+  if (!LBF.busy && !LBF.said) $("lbStripSay").textContent = n ? "" : "Pick the frame that came out wrong.";
+}
+async function lbRedo(undo) {
+  if (LBF.busy || !lbItem) return;
+  const { job, o } = lbItem, frames = [...LBF.sel], key = LBF.key;
+  LBF.busy = true; LBF.said = "";
+  $("lbStripSay").textContent = undo ? "putting it back…" : `painting… about ${frames.length * 11} seconds`;
+  lbStripDraw();
+  try {
+    const r = await api("/api/anim/redo", { dir: job.dir, file: o.file, frames, undo, ...(RSRV.size ? { servers: [...RSRV] } : {}) });
+    const v = Date.now();
+    for (const f of r.files) {                            // every copy on the page: the queue's and gallery's thumbnails too
+      const k = `/files/${encodeURIComponent(job.dir)}/${encodeURIComponent(f)}`;
+      FILE_V[k] = v;
+      document.querySelectorAll("img").forEach(im => { if ((im.getAttribute("src") || "").split("?")[0] === k) im.src = `${k}?v=${v}`; });
+    }
+    if (LBF.key === key) { LBF.info = r; LBF.said = undo ? "Put back. Undo again brings the new one back." : "Done: the strip and its GIFs are updated."; }
+  } catch (e) { LBF.said = String(e.message || e); }
+  LBF.busy = false;
+  if (LBF.key === key) $("lbStripSay").textContent = LBF.said;
+  if (lbItem) lbStripDraw();
+}
+$("lbStrip").onclick = e => {
+  const b = e.target.closest("[data-frame]"); if (!b || LBF.busy) return;
+  const n = +b.dataset.frame; LBF.sel.has(n) ? LBF.sel.delete(n) : LBF.sel.add(n); LBF.said = "";
+  lbStripDraw(); const again = $("lbStrip").querySelector(`[data-frame="${n}"]`); if (again) again.focus();
+};
+$("lbRedo").onclick = () => lbRedo(false);
+$("lbUndo").onclick = () => lbRedo(true);
+$("lbMove").onclick = () => { if (lbItem) anMovePicture(lbItem.job, lbItem.o); };
 function setZoom(z) {
   lbZoom = z; store.set("lbZoom", z); const img = $("lbImg");
   const apply = () => {

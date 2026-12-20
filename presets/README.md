@@ -20,7 +20,8 @@ presets/<FOLDER>/
   --tile --maps`).
 - **GAME ANIMATION/** — 🎞 Animate presets (▶ runs the whole set; the card is a sample GIF): side-view
   heroes and enemies with their moves, 4-way top-down RPG walkers, an 8-way turnaround, fire, green
-  magic fire, an explosion, smoke and sparkles, and blink / talk / smoke portrait loops.
+  magic fire, an explosion, smoke and sparkles, blink / talk / smoke portrait loops, and
+  FLUX.2 klein portraits in the looks of Wasteland, Bard's Tale, the Gold Box games and VGA.
 
 `gui/make_game_presets.py` builds those three (it renders each sample on the server). SDXL can't
 hold a regular grid, so there's no checkerboard, diamond plate or office ceiling grid among them.

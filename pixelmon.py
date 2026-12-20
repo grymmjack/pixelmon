@@ -267,8 +267,14 @@ def print_help():
         opt("--no-subdirs", "with --batch/--output-to: dump all into one flat folder"),
         opt("--sheet", "also save NAME_sheet.png: every picture of the run on one page, seed under each"),
         "",
-        f"{c['b']}{c['cyan']}ANIMATION{c['rst']}  {c['dim']}(EXPERIMENTAL — looping portrait gestures → GIF; "
-        f"best for glow/light. for crisp sprites, hand-animate a static render){c['rst']}",
+        f"{c['b']}{c['cyan']}PORTRAITS{c['rst']}  {c['dim']}(FLUX.2 klein: the small portraits of role-playing games, still or moving){c['rst']}",
+        opt("--portrait LOOK", "wasteland (96x84 EGA), bardstale (112x88 EGA), goldbox (88x88 EGA), vga (96x96), plain (--size)"),
+        opt("--animate LIST", 'blink,talk,look,smoke,glow,growl,breathe, each on its own clock; "; your own words"'),
+        opt("--animate-from PIC", "move a picture you have: only what moves is repainted"),
+        opt("--anim-fps/--anim-hold N", "pictures a second in a gesture / seconds it rests", "per gesture"),
+        "",
+        f"{c['b']}{c['cyan']}ANIMATION WITH SDXL{c['rst']}  {c['dim']}(EXPERIMENTAL — one gesture → GIF; "
+        f"best for glow/light. --portrait draws small motion far better){c['rst']}",
         opt("--animate GESTURE", "preset (blink/talk/glow/smoke/breathe) or free text"),
         opt("--anim-region WHAT", 'what to auto-mask, e.g. "the cigar" (CLIPSeg)', "guessed"),
         opt("--anim-frames N", "2 = toggle (blink); 3-5 = motion (smoke)", "preset"),
@@ -282,6 +288,7 @@ def print_help():
         f"{c['b']}{c['cyan']}SPRITE ANIMATION{c['rst']}  {c['dim']}(posed game sprites: --size is one frame, default 64; "
         f"a strip PNG, a GIF and a bigger _x4 GIF per move){c['rst']}",
         opt("--moves LIST", "walk,run,idle,attack,hurt,death,jump,stand — the character rendered standing, then every frame beside it (try --engine klein)"),
+        opt("--redo STRIP.png:N", "klein strips: paint frame N again (2,5 = two), the rest stays; STRIP.png:undo takes it back"),
         opt("--directions N", "1 / 4 / 8: a strip per direction (s e n w + diagonals)", "1"),
         opt("--facing WAY", "right / left / front / back (one direction)", "right"),
         opt("--view V", "side (platformer) / topdown (RPG, camera 30° down)", "side"),
@@ -2367,9 +2374,21 @@ def main():
                    help="LCM LoRA filename (used with --fast)")
     # --- animation: looping portrait gestures, à la 1988 Wasteland ---
     p.add_argument("--animate", default=None, metavar="GESTURE",
-                   help='make a looping animated GIF. a preset (blink/talk/glow/smoke/breathe) '
+                   help='make a looping animated GIF. a preset (blink/talk/glow/smoke/breathe, and with --engine klein '
+                        'look/growl) OR your own words. with klein or --portrait: several at once (blink,smoke; '
+                        '"the candle flickers" - ; between your own), each on its own clock. with sdxl: a preset '
                         'OR free text like "licks chops", "smoke rising from cigar". '
                         'generates a base portrait, then animates ONE region.')
+    p.add_argument("--animate-from", dest="animate_from", default=None, metavar="PICTURE",
+                   help="--animate with --engine klein: move a picture you have (a portrait made here, or any pixel art) "
+                        "instead of painting a new one; what doesn't move stays as it is to the pixel")
+    p.add_argument("--portrait", default=None, choices=["wasteland", "bardstale", "goldbox", "vga", "plain"],
+                   help="a role-playing game's character PORTRAIT with FLUX.2 klein, in the look of: wasteland (96x84, EGA), "
+                        "bardstale (112x88, EGA, glowing colours), goldbox (88x88, EGA, clean), vga (96x96, its own 32 "
+                        "colours), plain (--size, your palette). add --animate blink,smoke to make it move")
+    p.add_argument("--redo", default=None, metavar="STRIP.png:N[,N]",
+                   help="paint single frames of a --moves --engine klein strip again with a new seed (numbers from 1): "
+                        "the rest, the palette, the GIFs and the mirrored direction follow. STRIP.png:undo takes it back")
     p.add_argument("--anim-region", dest="anim_region", default=None, metavar="WHAT",
                    help='what to auto-mask & animate (CLIPSeg text), e.g. "the eyes", "the cigar", '
                         '"the gun". works on dogs/monsters too. default: guessed from the gesture')
@@ -2377,7 +2396,7 @@ def main():
                    help="distinct motion frames: 2 = toggle (blink); 3-5 = motion (smoke). default per-preset or 2")
     p.add_argument("--anim-fps", dest="anim_fps", type=float, default=None,
                    help="loop SPEED in frames/second during the gesture. default 6")
-    p.add_argument("--anim-hold", dest="anim_hold", type=float, default=1.2,
+    p.add_argument("--anim-hold", dest="anim_hold", type=float, default=None,
                    help="seconds to hold the resting pose between gestures. default 1.2")
     p.add_argument("--anim-denoise", dest="anim_denoise", type=float, default=None,
                    help="how strongly the region changes per frame (0.3 subtle .. 0.9 strong). default per-preset or 0.65")
@@ -2476,12 +2495,12 @@ def main():
         if not (a.pixel_art or a.repair or a.upscale_model):
             a.repair = "1x-DeJPG-realplksr-otf.safetensors"
     nothing_to_make = not (a.prompt or a.batch or a.batch_file or a.mesh or a.turnaround or a.upscale or a.maps_from
-                           or a.effect)
+                           or a.effect or a.animate_from or a.redo)
     if a.wrapper_local_url:
         # bin/pixelmon asks which ComfyUI on this machine (if any) this command renders on, and starts the
         # default one when it's down. Help, listings and dry runs need none; neither does a remote target.
         if not (a.show_help or a.list_palettes or a.list_styles or a.list_servers or a.dry_run or a.print_graph
-                or a.maps_from or (nothing_to_make and not a.list_upscalers)):
+                or a.maps_from or (a.redo or "").endswith(":undo") or (nothing_to_make and not a.list_upscalers)):
             for srv in (POOL or [SERVER]):
                 if is_local(srv):
                     print(srv)
@@ -2503,6 +2522,28 @@ def main():
         return upscale.run(sys.modules[__name__], a, p)
     if a.upscale_model or a.repair or a.upscale_to or a.pixel_art:
         p.error("--upscale-model / --repair / --upscale-to / --pixel-art go with --upscale or --fix-jpeg PICTURE")
+    if a.portrait:
+        a.engine = "klein"
+    if a.animate_from:
+        if not a.animate:
+            p.error("--animate-from PICTURE needs --animate: what should move, e.g. blink")
+        if not os.path.isfile(os.path.expanduser(a.animate_from)):
+            p.error(f"--animate-from: no such file: {a.animate_from}")
+        a.engine = "klein"
+    a._portrait = is_klein(a) and bool(a.portrait or a.animate)          # portrait.py's, not a sprite's
+    a.anim_hold_given = a.anim_hold is not None
+    a.anim_hold = 1.2 if a.anim_hold is None else a.anim_hold
+    if a._portrait:
+        if a.moves or a.effect or a.batch or a.batch_file or a.post_sweep or a.raw or a.art or a.cutout or a.transparent:
+            p.error("--portrait / klein's --animate make their own pictures: not with --moves, --effect, --batch, "
+                    "--batch-file, --post-sweep, --raw, --art, --cutout or --transparent")
+        if not a.prompt and not a.animate_from:
+            p.error("--portrait needs a prompt: who it is, e.g. \"a raider with an eyepatch and a cigar\"")
+        import portrait
+        size, pal = portrait.STYLES[a.portrait or "plain"][:2]
+        a.size = a.size or (None if a.out else size)
+        if pal and a.palette == "none" and not a.palette_from and a.colors is None:
+            a.palette = pal
     if is_klein(a) and (a.mesh or a.turnaround):
         p.error("--engine klein can't do --mesh / --turnaround (made for SDXL): use --engine sdxl")
     if a.mesh or a.turnaround:               # 3D: a model, and rotation sprites painted from it (turnaround.py)
@@ -2517,7 +2558,7 @@ def main():
     if is_klein(a):
         bad = [f for f, on in [("--steer", a.steer), ("--depth", a.depth), ("--control", a.control), ("--init", a.init),
                                ("--mask", a.mask), ("--tile", a.tile), ("--surface", a.surface), ("--fast", a.fast),
-                               ("--animate", a.animate), ("--effect", a.effect)] if on]
+                               ("--effect", a.effect)] if on]
         if bad:
             p.error(f"--engine klein can't do {', '.join(bad)} (made for SDXL): drop "
                     f"{'it' if len(bad) == 1 else 'them'}, or use --engine sdxl")
@@ -2568,6 +2609,26 @@ def main():
             p.error(f"--palette-from: couldn't read {a.palette_from}: {e}")
         a.palette, a.custom_hex = "Custom", " ".join(hexes)
         print(f"   🎨 palette from {os.path.basename(src)}: {len(hexes)} colours")
+
+    if a.redo:                           # single frames of a finished strip, painted again (sprites.py)
+        strip, _, which = a.redo.rpartition(":")
+        strip = os.path.expanduser(strip)
+        if which != "undo" and not re.fullmatch(r"\d+(,\d+)*", which):
+            p.error("--redo needs the strip and the frame: knight_walk.png:4, :2,5 for two, or :undo")
+        if not os.path.isfile(strip):
+            p.error(f"--redo: no such file: {strip}")
+        sys.path.insert(0, _SCRIPT_DIR)
+        import sprites
+        t0 = time.time()
+        try:
+            made = sprites.redo(a, strip, which if which == "undo" else sorted({int(n) for n in which.split(",")}),
+                                sys.modules[__name__])
+        except ValueError as e:
+            p.error(f"--redo: {e}")
+        print(f"   all done in {time.time() - t0:.1f}s")
+        if not a.no_open:
+            open_file(made[0])
+        return
 
     if a.maps_from:                      # material maps for existing pictures: no render, no server
         sys.path.insert(0, _SCRIPT_DIR)
@@ -2856,6 +2917,28 @@ def main():
         print(f"   all done in {time.time() - t0:.1f}s  |  files in {dest}")
         if made and not a.no_open:
             open_file(made[0][0].replace(".png", f"_x{a.anim_preview}.gif") if a.anim_preview > 1 else made[0][0])
+        return
+
+    if a._portrait:                      # a game portrait, still or moving (portrait.py)
+        if max(a.sw, a.sh) > 256:
+            p.error("--portrait: up to 256 px (--size); the old games' were 88 to 112")
+        if a.dry_run or a.print_graph or a.list_servers:
+            p.error("--portrait doesn't support --dry-run / --print-graph / --list-servers yet")
+        dest = os.path.abspath(os.path.expanduser(a.output_to)) if a.output_to else os.path.join(OUTPUT, "pixelmon")
+        if not os.path.isdir(dest):
+            if a.output_to and not a.create_dirs:
+                p.error(f"output dir does not exist: {dest}\n  (add --create-dirs to make it)")
+            os.makedirs(dest, exist_ok=True)
+        import portrait
+        t0 = time.time()
+        made = portrait.run(a, dest, slug, sys.modules[__name__])
+        if a.sheet and made:
+            sp = save_sheet(a, made, dest, repr(a.prompt or a.animate))
+            if sp:
+                print(f"   🗂 contact sheet  ->  {sp}")
+        print(f"   all done in {time.time() - t0:.1f}s  |  files in {dest}")
+        if made and not a.no_open:
+            open_file(made[-1][0])
         return
 
     # Animation mode is its own pipeline (base -> mask -> inpaint frames -> GIF).

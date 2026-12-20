@@ -1139,6 +1139,135 @@ def sprite_argv(p, server):
     return argv
 
 
+PORTRAIT_LOOKS = ("wasteland", "bardstale", "goldbox", "vga", "plain")
+
+
+def portrait_argv(p, server, src=None):
+    """🙂 the Animate tab's portraits with FLUX.2 klein: {look, animate, count, fps, hold, preview} + who it is
+    (prompt) -> pixelmon --portrait LOOK … ; src: a finished picture to move instead (its path)."""
+    q = p["portrait"] if isinstance(p.get("portrait"), dict) else {}
+
+    def num(key, typ, lo, hi):
+        v = q.get(key)
+        if v in (None, ""):
+            return None
+        v = typ(v)
+        if not lo <= v <= hi:
+            raise ValueError(f"portrait: {key} must be {lo}..{hi}")
+        return v
+    prompt, moves = str(p.get("prompt") or "").strip(), str(q.get("animate") or "").strip()
+    look = str(q.get("look") or "plain")
+    if look not in PORTRAIT_LOOKS:
+        raise ValueError(f"portrait: unknown look {look!r}")
+    if len(moves) > 240 or moves.startswith("-"):
+        raise ValueError("portrait: say what moves in at most 240 characters")
+    if q.get("src"):
+        if not moves:
+            raise ValueError("portrait: say what moves")
+        # (prompt: lets a blink know about an eyepatch)
+        argv = [PIXELMON] + ([prompt] if prompt else []) + ["--animate-from", src or "<the picture>"]
+    else:
+        if not prompt:
+            raise ValueError("portrait: say who it is")
+        argv = [PIXELMON, prompt, "--portrait", look]
+    if moves:
+        argv += ["--animate", moves]
+    argv += ["--server", server, "--no-open", "--show-prompt"]
+    if look == "plain" and not q.get("src"):         # the other looks bring their own size and colours
+        out = str(p.get("out") or "128x128").lower()
+        if not re.fullmatch(r"\d{1,3}(x\d{1,3})?", out) or max(map(int, out.split("x"))) > 256:
+            raise ValueError("portrait: sizes up to 256 px (Output size in the form)")
+        argv += ["--size", out]
+        pal = str(p.get("palette") or "none")
+        own = " ".join(re.findall(r"#?[0-9a-fA-F]{6}\b|#?[0-9a-fA-F]{3}\b", str((p.get("adv") or {}).get("custom_hex") or "")))
+        if own:
+            argv += ["--palette", "Custom", "--custom-hex", own]
+        elif pal not in ("none", "random", "Custom"):
+            argv += ["--palette", pal]
+        elif p.get("colors") not in (None, ""):
+            if not (int(p["colors"]) == 0 or 2 <= int(p["colors"]) <= 256):
+                raise ValueError("own colours must be 2..256 (0 = all)")
+            argv += ["--colors", str(int(p["colors"]))]
+    for key, flag, typ, lo, hi in (("count", "-n", int, 1, 16), ("fps", "--anim-fps", float, 1, 30),
+                                   ("hold", "--anim-hold", float, 0.1, 10), ("preview", "--anim-preview", int, 1, 8)):
+        v = num(key, typ, lo, hi)
+        if v is not None and not (q.get("src") and key == "count"):
+            argv += [flag, f"{v:g}" if typ is float else str(v)]
+    seed = p.get("seed")
+    if seed not in (None, "") and 0 <= int(seed) <= 2**31 - 1:
+        argv += ["--seed", str(int(seed))]
+    name = re.sub(r"[^\w-]+", "-", str(p.get("name") or "")).strip("-")[:48]
+    if name:
+        argv += ["--name", name]
+    return argv
+
+
+def portrait_total(p):
+    """Files a portrait job makes: the still, and with a gesture its GIF, the bigger GIF and the frames."""
+    q = p["portrait"]
+    moving = (3 if int(q.get("preview") or 4) > 1 else 2) if q.get("animate") else 0
+    return moving if q.get("src") else (1 + moving) * int(q.get("count") or 1)
+
+
+def strip_of(path):
+    """A klein strip, or one of its GIFs -> (the strip's path, its recipe, the folder with the recipe), or None.
+    (sprites.py writes STRIP's .anim/NAME/recipe.json; a direction facing left is a mirror image of another's.)"""
+    d, stem = os.path.split(os.path.splitext(path)[0])
+    for name in dict.fromkeys((stem, re.sub(r"_x\d$", "", stem))):
+        strip = os.path.join(d, name + ".png")
+        if not os.path.isfile(strip):
+            continue
+        for rf in [os.path.join(d, ".anim", name, "recipe.json")] + sorted(glob.glob(os.path.join(glob.escape(d), ".anim", "*", "recipe.json"))):
+            r = _read_json(rf, None)
+            if isinstance(r, dict) and (os.path.basename(os.path.dirname(rf)) == name or r.get("mirror") == name + ".png"):
+                return strip, r, os.path.dirname(rf)
+    return None
+
+
+def strip_info(path):
+    """What the lightbox's frame row needs: {strip, count, frame, painted (which can be repainted), undo, files}."""
+    got = strip_of(path)
+    if not got:
+        return {"strip": None}
+    strip, r, rd = got
+    main = os.path.basename(rd)
+    stems = [main] + ([os.path.splitext(r["mirror"])[0]] if r.get("mirror") else [])
+    d = os.path.dirname(strip)
+    return {"strip": os.path.basename(strip), "count": r["count"], "frame": r["frame"], "painted": [bool(f) for f in r["frames"]],
+            "undo": os.path.isfile(os.path.join(rd, f"before_{main}.png")),
+            "files": [f for s in stems for f in [s + ".png", s + ".gif", f"{s}_x{r.get('anim_preview') or 4}.gif"]
+                      if os.path.isfile(os.path.join(d, f))]}
+
+
+REDO_LOCK = threading.Lock()
+
+
+def strip_redo(path, frames, undo, server):
+    """Paint frames of a strip again (pixelmon --redo), or take the last time back. Waits for it: ~10 s a frame."""
+    info = strip_info(path)
+    if not info["strip"]:
+        raise ValueError("this strip can't be repainted: only strips made with FLUX.2 klein can, from this version on")
+    if undo:
+        what = "undo"
+    else:
+        ns = sorted({int(n) for n in (frames if isinstance(frames, list) else [])})
+        if not ns or ns[0] < 1 or ns[-1] > info["count"]:
+            raise ValueError(f"pick frames 1 to {info['count']}")
+        what = ",".join(map(str, ns))
+    if not REDO_LOCK.acquire(timeout=600):
+        raise ValueError("another frame is still being painted")
+    try:
+        r = subprocess.run([PIXELMON, "--redo", f"{os.path.join(os.path.dirname(path), info['strip'])}:{what}", "--server", server, "--no-open"],
+                           capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL, env=dict(os.environ, NO_COLOR="1"))
+    except subprocess.TimeoutExpired:
+        raise ValueError("the render server didn't answer in 15 minutes")
+    finally:
+        REDO_LOCK.release()
+    if r.returncode:
+        raise ValueError(job_error(ANSI.sub("", r.stdout + r.stderr).splitlines(), r.returncode))
+    return strip_info(path)
+
+
 def sprite_total(p):
     """How many files a sprite job makes (for the queue's n / total): the reference, then a strip, a GIF and a
     bigger GIF per move and direction (and the turnaround); an effect's three."""
@@ -1200,7 +1329,7 @@ def upscale_argv(u, src, server):
     return argv
 
 
-def build_argv(p, steer_dir=None, steer_count=0, init=None, control=None, mask=None, depth=None, turn=None, up=None):
+def build_argv(p, steer_dir=None, steer_count=0, init=None, control=None, mask=None, depth=None, turn=None, up=None, src=None):
     """Turn validated form params into a pixelmon argv (no shell involved)."""
     def num(key, typ, lo, hi, default=None):
         v = p.get(key, default)
@@ -1223,6 +1352,8 @@ def build_argv(p, steer_dir=None, steer_count=0, init=None, control=None, mask=N
         return upscale_argv(p["upscale"], up, servers_for(p))
     if p.get("sprite"):                          # 🎞 Animate: sprite moves / an effect, its own small command
         return sprite_argv(p, servers_for(p))
+    if p.get("portrait"):                        # 🙂 a game portrait with klein, still or moving
+        return portrait_argv(p, servers_for(p), src)
     prompt = str(p.get("prompt") or "").strip()
     if not prompt:
         raise ValueError("prompt is empty")
@@ -1506,6 +1637,8 @@ def command_preview(p, jobs):
         turn = jobs.gallery_path(p["turnaround"]["src"])
     if p.get("upscale"):
         return shjoin(["pixelmon"] + build_argv(p, up=jobs.upscale_source(p["upscale"]))[1:])
+    if p.get("portrait"):
+        return shjoin(["pixelmon"] + build_argv(p, src=jobs.portrait_source(p))[1:])
     steer_dir = None
     if len(srcs) == 1:
         steer_dir = srcs[0]                              # one image: --steer takes a file too
@@ -1746,13 +1879,13 @@ class JobQueue:
                 ref = os.path.join(jdir, "input-ref" + os.path.splitext(rsrc)[1].lower())
                 shutil.copy2(rsrc, ref)
                 params["turnaround"]["ref_path"] = ref
-        argv = build_argv(params, steer_dir, len(srcs), init, control, mask, depth, turn)   # validate before queueing
+        argv = build_argv(params, steer_dir, len(srcs), init, control, mask, depth, turn, src=self.portrait_source(params))   # validate before queueing
         export = export_target(params)
         job = {"id": jid, "params": sent, "argv": argv, "command": shjoin(["pixelmon"] + argv[1:]),
                "status": "queued", "log": [], "outputs": [], "full_prompt": {}, "group": group, "label": label,
                "total": combo_count(params.get("post_sweep")) or (
                    (1 if params["turnaround"].get("mode") == "mesh" else int(params["turnaround"].get("angles") or 8))
-                   if turn else sprite_total(params) if params.get("sprite") else int(params.get("n") or 1)), "export": export, "exported": None,
+                   if turn else sprite_total(params) if params.get("sprite") else portrait_total(params) if params.get("portrait") else int(params.get("n") or 1)), "export": export, "exported": None,
                "created": time.time(), "started": None, "finished": None, "dir": dirname}
         with self.lock:
             self.jobs[jid] = job
@@ -1761,6 +1894,11 @@ class JobQueue:
         if params.get("preview"):
             self._prune_previews()
         return job
+
+    def portrait_source(self, p):
+        """The finished picture a portrait job moves ({portrait: {src: {dir, file}}}), or None."""
+        q = p.get("portrait")
+        return self.gallery_path(q["src"]) if isinstance(q, dict) and isinstance(q.get("src"), dict) else None
 
     def upscale_source(self, u):
         """The picture a 🔍 upscale works on: a gallery picture {src: {dir, file}}, or a LAB input {lab: name}."""
@@ -3492,6 +3630,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not full.startswith(os.path.realpath(root) + os.sep) or not full.lower().endswith(IMG_EXT):
                 return self._json({"error": "forbidden"}, 403)
             return self._file(full, mimetypes.guess_type(full)[0] or "image/png")
+        if u.path == "/api/anim/strip":                # can this strip's frames be repainted?
+            q = urllib.parse.parse_qs(u.query)
+            try:
+                return self._json(strip_info(self.jobs.gallery_path({k: (q.get(k) or [""])[0] for k in ("dir", "file")})))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 404)
         if u.path == "/api/gallery":
             q = urllib.parse.parse_qs(u.query)
             try:
@@ -3658,6 +3802,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if u.path == "/api/render":
                 group, label = body.pop("group", None), body.pop("label", None)
                 return self._json({"jobs": [self.jobs.add(body, group=group, label=label)["id"]]})
+            if u.path == "/api/anim/redo":               # 🎞 one frame of a klein strip painted again (or :undo)
+                return self._json(strip_redo(self.jobs.gallery_path(body), body.get("frames"), bool(body.get("undo")),
+                                             servers_for(body)))
             if u.path.startswith("/api/sets/"):
                 act = u.path.rsplit("/", 1)[-1]
                 if act == "create":

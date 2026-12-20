@@ -14,9 +14,12 @@ can see beside them, so the run, the attack and the 8 directions stay one charac
 Called by pixelmon.py for --moves / --effect, with pixelmon itself as P (its graph, submit, wait, collect).
 """
 import copy
+import glob
+import json
 import math
 import os
 import random
+import shutil
 import tempfile
 
 import numpy as np
@@ -747,6 +750,142 @@ def idle_frames(px, n):
     return out
 
 
+def klein_frame(a, tmp, tag, prompt, seed, sk, refs, frame, ref=None, shade=None, limbs=True, tries=3):
+    """One frame painted from its skeleton (sk) and the pictures to copy (refs), again while something is wrong.
+    ref: the standing picture's {"px", "sk"} to compare with. -> {"px": the sprite, "full", "mask", "sk"}"""
+    first = None
+    for k in range(tries):
+        # never the seed the character was painted with: the same noise gave the same picture again, with the
+        # new arm and a second sword on top
+        full, mask = klein_paint(a, tmp, tag, prompt, seed + 7919 * (k + (1 if ref else 0)), [sk] + refs, sk.size)
+        if shade:
+            full = shade_far_leg(full, mask, *shade)
+        px = tidy([klein_pixels(full, mask, *frame)])[0]
+        why = ""
+        if ref:
+            why = frame_fault(px, ref["px"]) or off_floor(px, sk)
+            if not why and limbs and stray_limb(px, sk, ref["px"], ref["sk"]):
+                why = "a limb too many"
+        else:
+            why = "no character" if not np.asarray(px)[..., 3].any() else off_floor(px, sk)
+        got = {"px": px, "full": full, "sk": sk, "mask": mask}
+        if not why:
+            return got
+        first = first or got
+        if k < tries - 1:
+            print(f"        ↻ {why} - painting it again")
+    print(f"        ⚠ still {why} after {tries} tries: kept the first")
+    return first
+
+
+RECIPES = ".anim"                                    # beside the strips: what --redo paints a frame from
+RECIPE_KEYS = ("base", "lora", "lora_strength", "no_lora", "art", "steps", "sampler", "cutout_model", "anim_preview")
+
+
+def _as_json(v):
+    return v.tolist() if isinstance(v, (np.ndarray, np.generic)) else [_as_json(x) for x in v] if isinstance(v, (list, tuple)) \
+        else {k: _as_json(x) for k, x in v.items()} if isinstance(v, dict) else v
+
+
+def save_recipe(strip, recipe, pictures):
+    """How a strip's frames were painted: STRIP's .anim/NAME/recipe.json, with the pictures klein looked at."""
+    d = recipe_dir(strip)
+    shutil.rmtree(d, ignore_errors=True)             # an older strip of that name, its undo too
+    os.makedirs(d)
+    for name, im in pictures.items():
+        im.save(os.path.join(d, name + ".png"))
+    with open(os.path.join(d, "recipe.json"), "w", encoding="utf-8") as f:
+        json.dump(_as_json(recipe), f, indent=1)
+
+
+def recipe_dir(strip):
+    return os.path.join(os.path.dirname(os.path.abspath(strip)), RECIPES, os.path.splitext(os.path.basename(strip))[0])
+
+
+def load_recipe(strip):
+    """-> (the recipe, its folder), or None when the strip wasn't made by --moves with klein."""
+    d = recipe_dir(strip)
+    try:
+        with open(os.path.join(d, "recipe.json"), encoding="utf-8") as f:
+            return json.load(f), d
+    except (OSError, ValueError):
+        return None
+
+
+def _strip_frames(path, r):
+    im = Image.open(path).convert("RGBA")
+    fw, fh = r["frame"]
+    if im.size != (fw * r["count"], fh):
+        raise ValueError(f"{os.path.basename(path)} is {im.width}x{im.height}, not the {r['count']} frames of {fw}x{fh} "
+                         f"it was made with")
+    return [im.crop((i * fw, 0, (i + 1) * fw, fh)) for i in range(r["count"])]
+
+
+def redo(a, strip, which, pixelmon):
+    """--redo STRIP.png:2,5 - those frames painted again with a new seed, the others as they are (your own touch-ups
+    too). which: frame numbers from 1, or "undo" for the strip as it was before. -> the strips written."""
+    global P
+    P = pixelmon
+    strip = os.path.abspath(strip)
+    found = load_recipe(strip)
+    if not found:                                    # a mirrored direction: the one it's the mirror image of
+        for f in glob.glob(os.path.join(glob.escape(os.path.join(os.path.dirname(strip), RECIPES)), "*", "recipe.json")):
+            of = os.path.join(os.path.dirname(strip), os.path.basename(os.path.dirname(f)) + ".png")
+            got = load_recipe(of)
+            if got and got[0].get("mirror") == os.path.basename(strip) and os.path.isfile(of):
+                strip, found = of, got
+    if not found:
+        raise ValueError(f"{os.path.basename(strip)} has no recipe beside it ({RECIPES}/): --redo works on strips "
+                         f"made by --moves --engine klein since this version, left in their folder")
+    r, d = found
+    both = [(strip, False)]                          # the strip, and its mirror image (facing left) if there is one
+    if r.get("mirror") and os.path.isfile(os.path.join(os.path.dirname(strip), r["mirror"])):
+        both.append((os.path.join(os.path.dirname(strip), r["mirror"]), True))
+    before = lambda path: os.path.join(d, "before_" + os.path.basename(path))
+
+    def write(path, frames):
+        save_anim(frames, os.path.splitext(path)[0], r["fps"], loop=r["loop"], hold_last=r["hold"], preview=r["anim_preview"])
+        print(f"      ✅ {path}  (+ .gif" + (f", _x{r['anim_preview']}.gif)" if r["anim_preview"] > 1 else ")"))
+    if which == "undo":
+        if not os.path.isfile(before(strip)):
+            raise ValueError(f"nothing to undo for {os.path.basename(strip)}")
+        for path, _ in both:
+            if os.path.isfile(before(path)):         # swapped, so undoing twice brings the new frame back
+                old = _strip_frames(before(path), r)
+                shutil.copyfile(path, before(path))
+                write(path, old)
+        return [p for p, _ in both]
+
+    bad = [n for n in which if not 1 <= n <= r["count"]]
+    if bad:
+        raise ValueError(f"{os.path.basename(strip)} has frames 1 to {r['count']}, not {', '.join(map(str, bad))}")
+    still = [n for n in which if not r["frames"][n - 1]]
+    if still:
+        raise ValueError(f"frame {', '.join(map(str, still))} is the standing picture itself, not painted on its own: "
+                         f"nothing to repaint")
+    strips = [(path, flip, _strip_frames(path, r)) for path, flip in both]       # (read first: a bad one stops here)
+    ja = copy.copy(a)
+    for k in RECIPE_KEYS:
+        setattr(ja, k, r[k])
+    opened = lambda name: Image.open(os.path.join(d, name + ".png"))
+    ref = {"px": opened("standing").convert("RGBA"), "sk": opened("standing_pose").convert("RGB")}
+    look = opened("look").convert("RGB")
+    tmp = tempfile.mkdtemp(prefix="pixelmon-redo-")
+    done = {}
+    for n in which:
+        f = r["frames"][n - 1]
+        print(f"   ↻ frame {n} of {r['count']}")
+        seed = a.seed if a.seed >= 0 else random.randint(0, 2**31 - 1)
+        got = klein_frame(ja, tmp, f"{f['tag']}_redo", f["prompt"], seed, opened(f["pose"]).convert("RGB"), [look],
+                          r["frame"], ref, shade=f["shade"], limbs=f["limbs"])["px"]
+        got = moved(got, f["dx"])
+        done[n - 1] = lock_palette([got], np.array(r["palette"], np.int32))[0] if r["palette"] else got
+    for path, flip, frames in strips:
+        shutil.copyfile(path, before(path))
+        write(path, [(ImageOps.mirror(done[i]) if flip else done[i]) if i in done else fr for i, fr in enumerate(frames)])
+    return [p for p, _ in both]
+
+
 def run_characters_klein(a, dest, tmp, slug):
     """--moves with --engine klein: the character painted once, then every frame by klein looking at two
     pictures, the pose (a skeleton) and the character."""
@@ -772,30 +911,8 @@ def run_characters_klein(a, dest, tmp, slug):
     turned = a.directions in (4, 8)
     skeleton = lambda frame: alone(frame, cw, ch, a.fill, foot)[0]
 
-    def paint(tag, prompt, sk, refs, ref=None, tries=3, shade=None, limbs=True):
-        first = None
-        for k in range(tries):
-            # never the seed the character was painted with: the same noise gave the same picture again, with the
-            # new arm and a second sword on top
-            full, mask = klein_paint(a, tmp, tag, prompt, seed + 7919 * (k + (1 if ref else 0)), [sk] + refs, (cw, ch))
-            if shade:
-                full = shade_far_leg(full, mask, *shade)
-            px = tidy([klein_pixels(full, mask, fw, fh)])[0]
-            why = ""
-            if ref:
-                why = frame_fault(px, ref["px"]) or off_floor(px, sk)
-                if not why and limbs and stray_limb(px, sk, ref["px"], ref["sk"]):
-                    why = "a limb too many"
-            else:
-                why = "no character" if not np.asarray(px)[..., 3].any() else off_floor(px, sk)
-            got = {"px": px, "full": full, "sk": sk, "mask": mask}
-            if not why:
-                return got
-            first = first or got
-            if k < tries - 1:
-                print(f"        ↻ {why} - painting it again")
-        print(f"        ⚠ still {why} after {tries} tries: kept the first")
-        return first
+    def paint(tag, prompt, sk, refs, ref=None, shade=None, limbs=True):
+        return klein_frame(a, tmp, tag, prompt, seed, sk, refs, (fw, fh), ref, shade, limbs)
 
     def look(r):
         if "look" not in r:                          # on its own backdrop (its border's usual colour)
@@ -854,6 +971,7 @@ def run_characters_klein(a, dest, tmp, slug):
         if mv == "stand" and turned:
             continue                                 # the turnaround is the standing frames
         print(f"   🏃 [{j + 1}/{len(jobs)}] {mv}  {view}  —  {n} frame(s)")
+        how, poses_used = [None] * n, {}
         if turned and yaw in MIRROR:
             fr = [ImageOps.mirror(f) for f in painted[mv, MIRROR[yaw]]]
         elif mv == "stand":
@@ -872,15 +990,27 @@ def run_characters_klein(a, dest, tmp, slug):
                 shade = None
                 if mv in ("walk", "run") and yaw not in (0, 180):
                     shade = (poses.project(*frames[i])[0], a.fill * ch, foot * ch)
-                fr.append(paint(f"{name}_{mv}{side}_f{i}", klein_prompt(a, words(mv, i, n), view, True),
-                                sk, [look(ref)], ref, shade=shade, limbs=mv != "death")["px"])
+                tag, prompt = f"{name}_{mv}{side}_f{i}", klein_prompt(a, words(mv, i, n), view, True)
+                fr.append(paint(tag, prompt, sk, [look(ref)], ref, shade=shade, limbs=mv != "death")["px"])
                 # a fall or a lunge: painted in the middle, then moved to its place (painted off to one side, the
                 # knight kept his old sword where he had stood)
-                fr[-1] = moved(fr[-1], round((together - own) * a.fill * fh))
+                dx = round((together - own) * a.fill * fh)
+                fr[-1] = moved(fr[-1], dx)
+                how[i] = {"tag": tag, "prompt": prompt, "pose": f"pose{i + 1}", "shade": shade, "limbs": mv != "death", "dx": dx}
+                poses_used[f"pose{i + 1}"] = sk
                 print(f"      · frame {i + 1}/{n}")
         painted[mv, yaw] = fr
         loop = poses.MOVES[mv][1]
-        save(fr, f"{name}_{mv}{side}", f"{mv} {side[1:]}".strip(), fps_for(a, mv), loop, 0 if loop else a.anim_hold)
+        hold = 0 if loop else a.anim_hold
+        save(fr, f"{name}_{mv}{side}", f"{mv} {side[1:]}".strip(), fps_for(a, mv), loop, hold)
+        if poses_used:                               # what --redo needs to paint one of them again
+            twin = next((y for y, of in MIRROR.items() if of == yaw and turned and y in poses.DIRECTIONS[a.directions]), None)
+            save_recipe(made[-1][0], {
+                **{k: getattr(a, k) for k in RECIPE_KEYS}, "move": mv, "frame": [fw, fh], "count": n, "frames": how,
+                "fps": fps_for(a, mv), "loop": loop, "hold": hold,
+                "palette": pal if pal is not None and (a.lock_palette or a.palette != "none") else None,
+                "mirror": f"{name}_{mv}_{poses.DIR_NAMES[twin]}.png" if twin is not None else None},
+                {"standing": ref["px"], "standing_pose": ref["sk"], "look": look(ref), **poses_used})
     return made
 
 

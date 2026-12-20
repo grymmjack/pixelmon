@@ -67,16 +67,23 @@ def _majority(c, use=None):
     return np.where(n0 >= n1, c0, c1)
 
 
-def cells(pil, w, h, mask=None):
+def grid(pil, w, h):
+    """The fitted grid's lines (xs, ys), to read another version of the same picture on the same cells."""
+    a = np.asarray(pil.convert("RGB"))
+    return _lines(a, w), _lines(a.transpose(1, 0, 2), h)
+
+
+def cells(pil, w, h, mask=None, lines=None):
     """pil reduced to w x h, one clean colour per cell.
     With mask (a cut-out's, white = subject): -> (picture, mask), both on the same moved grid, and a cell on the
-    subject's edge takes its colour from its own side only, so no backdrop colour is left round the cut-out."""
+    subject's edge takes its colour from its own side only, so no backdrop colour is left round the cut-out.
+    lines: grid() of another picture, used instead of fitting one."""
     a = np.asarray(pil.convert("RGB"))
     if w >= a.shape[1] or h >= a.shape[0]:                     # nothing to reduce
         small = pil.convert("RGB").resize((w, h), Image.NEAREST)
         return small if mask is None else (small, mask.convert("L").resize((w, h), Image.NEAREST))
     on = None if mask is None else np.asarray(mask.convert("L").resize(pil.size, Image.BILINEAR)) >= 128
-    xs, ys = _lines(a, w), _lines(a.transpose(1, 0, 2), h)
+    xs, ys = lines or grid(pil, w, h)
     s = max(2, min(SAMPLES, int(np.ceil(max(a.shape[1] / w, a.shape[0] / h)))))
     t = (np.arange(s) + 0.5) / s
     sx = (xs[:-1, None] + np.diff(xs)[:, None] * t).astype(int)
