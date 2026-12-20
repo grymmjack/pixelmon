@@ -545,7 +545,7 @@ const S = [
   ["Speed · rest", [G, C], { gui: "🎞 Animate › Portrait loop › Fine tuning › Speed · Rest", cli: "--anim-fps F · --anim-hold S" }, "pictures a second · seconds", "per gesture", "<code>--anim-hold 3</code>", "How fast a gesture plays, and how long it rests before it comes again."],
  ]},
  { id: "layers", title: "Layers", note: "FLUX.2 klein lifts things off a picture one by one and paints what was behind.", rows: [
-  ["What to lift off", [G, C], { gui: "click a picture › 🧅 Layers", cli: "--layers THINGS · --layers-from PICTURE" }, "up to 8 things, the nearest first", "the main figure", "<code>--layers \"the knight, the stone gate\"</code>", "Each becomes a see-through layer; stacked again they are the picture exactly."],
+  ["What to lift off", [G, C], { gui: "Engine klein › 🧅 in layers · or click a picture › 🧅 Layers", cli: "--layers THINGS · --layers-from PICTURE" }, "up to 8 things, the nearest first", "the main figure", "<code>--layers \"the knight, the stone gate\"</code>", "Each becomes a see-through layer; stacked again they are the picture exactly."],
   ["Layered file", [G, C], { gui: "click a picture › 🧅 Layers › file type", cli: "--layers-format LIST" }, "draw · psd · ora · xcf", "draw", "<code>--layers-format draw,psd</code>", "For DRAW, Photoshop, Krita or GIMP."],
  ]},
  { id: "anim", title: "Animation (SDXL)", note: "Experimental. One looping gesture as a GIF, with the SDXL engine.", rows: [
@@ -572,7 +572,7 @@ const S = [
   ["Texture mode", [G, C], { gui: "⚙ Advanced › Textures › Texture mode", cli: "--surface" }, "on / off", "off", "<code>\"worn red painted wood\" --surface --tile</code>",
    "An art render of a surface: seen straight on, evenly lit, no objects or shadows; juggernautXL, heun + karras, CFG 5.5, --flatten 0.6 (each overridable)."],
   ["Even out lighting", [G, C], { gui: "⚙ Advanced › Even out lighting", cli: "--flatten F" }, "0 – 1", "0.6 with --surface, else 0", "<code>--art --flatten 0.8</code>", "Divides out the broad light-to-dark sweep across the picture (wrap-aware with --tile). Fine detail stays."],
-  ["Maps from depth", [G, C], { gui: "click a picture › 🗺 Maps from depth · bumps", cli: "--maps-from IMG… --maps-depth" }, "on / off", "off", "<code>--maps-from scene.png --maps-depth</code>", "Height, normal, roughness and AO for scenes, faces and sprites, from their real depth, plus a GIF of a lamp going round."],
+  ["Maps from depth", [G, C], { gui: "click a picture › 🗺 Maps from depth · or ⚙ Advanced › Maps from depth", cli: "--maps-from IMG… --maps-depth · --maps --maps-depth" }, "on / off", "off", "<code>--maps-from scene.png --maps-depth</code>", "Height, normal, roughness and AO for scenes, faces and sprites, from their real depth, plus a GIF of a lamp going round."],
   ["Material maps", [G, C], { gui: "⚙ Advanced › Material maps · Bump steepness · Bump detail · Dark is high", cli: "--maps · --maps-from IMG… · --maps-strength F · --maps-detail F · --maps-invert" }, "on / off · pictures · 0.5 – 10 · 0 – 1 · on / off", "off · — · 4 · 0.5 · off", "<code>--surface --tile --maps</code> · <code>--maps-from crate.png</code>",
    "_height, _normal (OpenGL, +y up), _rough, _ao beside each picture; they tile when it does. Steepness × 7.5° is how far the steeper bumps lean."],
   ["Contact sheet", [G, C], { gui: "⚙ Advanced › Contact sheet", cli: "--sheet" }, "on / off", "off", "<code>-n 8 --sheet</code>", "Every picture of the run on one page (NAME_sheet.png), seed under each."],

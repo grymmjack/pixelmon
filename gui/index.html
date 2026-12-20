@@ -850,6 +850,13 @@ dialog.browse[open] { display: grid; grid-template-rows: auto auto auto minmax(0
       <select id="engine"><option value="sdxl">SDXL — every option, LoRA and style</option>
         <option value="klein">FLUX.2 klein — follows the prompt better, better drawing</option></select>
       <div class="hint" id="hEngine"></div>
+      <div id="layersBox">
+        <label class="inline"><input type="checkbox" id="in_layers"> 🧅 in layers<i class="help" data-help="in_layers">i</i></label>
+        <div id="layersRow" class="row" style="grid-template-columns: 1fr 90px">
+          <input type="text" id="layer_things" placeholder="the knight, the stone gate, the trees" aria-label="what to lift off, the nearest first" autocomplete="off">
+          <select id="layer_fmt" aria-label="layered file"><option value="draw" title="DRAW">.draw</option><option value="psd" title="Photoshop">.psd</option><option value="ora" title="Krita, GIMP">.ora</option><option value="xcf" title="GIMP">.xcf</option></select></div>
+        <div class="hint" id="hLayers"></div>
+      </div>
       <div id="loraBox">
       <label>LoRA<i class="help" data-help="lora">i</i></label>
       <div class="row" style="grid-template-columns: 1fr 90px">
@@ -1590,7 +1597,7 @@ const store = {
 };
 
 // ---------------- form state ----------------
-const FIELDS = ["subject", "engine", "colors", "lora", "lora_strength", "kind", "genre", "era", "negative", "outW", "outH",
+const FIELDS = ["subject", "engine", "in_layers", "layer_things", "layer_fmt", "colors", "lora", "lora_strength", "kind", "genre", "era", "negative", "outW", "outH",
   "snap_pixels", "snap_method", "transparent", "cutout", "cutout_key", "fit_subject", "color_match", "art", "raw", "no_sprite_suffix", "tile", "tile_axes", "palette", "palette_strength", "dither", "dither_amount", "despeckle", "pixel_angles", "angle_grid", "pixel_size", "thin_lines", "seed", "seedLock",
   "n", "name", "steps", "cfg", "fast", "showFull", "exact", "exactPos", "exactNeg", "exactDirty"];
 let activeStyles = new Set();
@@ -1630,6 +1637,7 @@ function params(f = readForm()) {
     ...depthParams(),
     // klein has no steering / depth / tiling / LCM: left out (the setup check under the prompt says so)
     ...(kleinOn(f) ? { steer: undefined, depth: undefined, tile: "", fast: false, cfg: "" } : {}),
+    ...(kleinOn(f) && f.in_layers ? { layers: { things: f.layer_things.trim(), formats: [f.layer_fmt || "draw"] } } : {}),
     ...evoParams(),
     adv: advParams(),
     ...(RSRV.size ? { servers: [...RSRV] } : {}),      // the chips under RENDER: this render's own server(s)
@@ -1647,6 +1655,7 @@ function cliFor(p) {
   const a = ["pixelmon", q(p.prompt), "--server", META ? META.server : "local", "--no-open", "--show-prompt"];
   const klein = p.engine === "klein" && !p.parent && !p.control && !p.inpaint && !p.lab_init && !p.turnaround;
   if (klein) a.push("--engine", "klein");
+  if (klein && p.layers) a.push("--layers", ...(p.layers.things ? [q(p.layers.things)] : []), "--layers-format", p.layers.formats.join(","));
   if (p.art) a.push("--art");
   if (p.raw) a.push("--raw");
   if (p.tile) a.push("--tile", ...(p.tile === "both" ? [] : [p.tile]));
@@ -1722,6 +1731,10 @@ function refresh() {
   const klein = kleinOn(f);
   $("kindsBox").classList.toggle("hidden", !(klein || (p && p.kinds)));
   $("loraBox").classList.toggle("hidden", klein);
+  $("layersBox").classList.toggle("hidden", !klein);
+  $("layersRow").classList.toggle("hidden", !f.in_layers);
+  { const k = Math.max(1, f.layer_things.split(/[;,]/).filter(x => x.trim()).length);
+    $("hLayers").textContent = !f.in_layers ? "" : `what to lift off, the nearest first (blank = the main figure); about ${12 + 15 * k} s a picture`; }
   $("hEngine").textContent = klein ? "brings its own pixel LoRA; no negative prompt, CFG, steering, depth lock or seamless tiles"
     : f.engine === "klein" ? "evolving a picture uses SDXL" : "";
   $("steps").placeholder = klein ? "4" : "25"; $("cfg").disabled = klein;
@@ -2114,6 +2127,10 @@ const WEIGHT_TIP = `<div style="margin-top:7px"><b>Weighting</b> — make a word
     <code>[castle]</code> does <b>not</b> weaken here (that's another program's syntax) — use <code>(castle:0.9)</code>.
     Order matters too: words near the start count a little more.`;
 const HELP = {
+  in_layers: `<span class="tipk">In layers</span>: the picture also comes apart. Name the things in it from the nearest to the furthest
+    (<i>the knight, the stone gate, the trees</i>): FLUX.2 klein lifts them off one by one and paints what was behind. You get every layer
+    as a see-through PNG, a layered file (with an Open in DRAW button) and a parallax GIF. Up to 640 px and 8 things. Describe a scene, not
+    a single sprite. To split a picture you already have, click it, then 🧅 Layers.`,
   engine: `<span class="tipk">Engine</span>: the image model. <b>SDXL</b> works with every LoRA, style and option here.
     <b>FLUX.2 klein</b> is newer: it follows a long prompt (several people, what they do, where things are), draws better and
     takes 4 steps. Write it as a plain sentence. Set the palette to <b>none</b> to get a palette made for the picture
@@ -2516,7 +2533,7 @@ async function turnFrom(job, o, mode) {
   if (mode === "turn" && !subj) return showErr("Turnaround needs to know what the subject is: put it in the prompt.");
   // a turnaround is of one subject: a "scene background" kind would paint scenery round it
   const g = { ...f, subject: subj, ...(f.kind === "scene background" ? { kind: "game sprite" } : {}) }, p = { ...params(g), form: g, n: 1 };
-  for (const k of ["parent", "evolve_init", "evolve_steer", "gen", "depth", "steer", "control", "inpaint", "lab", "lab_init", "post_sweep"]) delete p[k];
+  for (const k of ["parent", "evolve_init", "evolve_steer", "gen", "depth", "steer", "control", "inpaint", "lab", "lab_init", "post_sweep", "layers", "depthmaps"]) delete p[k];
   const full = (job.models || []).find(m => !/_(lowpoly|textured)\.glb$/i.test(m)) || (job.models || [])[0];
   if (full && !/\.(glb|gltf|obj|stl|ply|fbx)$/i.test(o.file)) {   // a model job's preview: work from its model
     if (mode === "mesh") return showErr("That's already a 3D model's preview — use its 🧊 links.");
@@ -2798,7 +2815,9 @@ const ADV_GROUPS = [
     { k: "flatten", label: "Even out lighting", type: "number", min: 0, max: 1, step: 0.05, def: "0.6 in texture mode, else 0", flag: "--flatten",
       why: "Takes out the big light-to-dark sweep across the picture (a lit corner, a vignette) so it repeats and maps onto a model without a patch of light. Fine detail stays. Art mode only." },
     { k: "maps", label: "Material maps", type: "check", def: "off", flag: "--maps",
-      why: "Also saves a height, normal (OpenGL, +y up), roughness and ambient-occlusion picture beside each one, for 3D programs and game engines. They repeat when the picture does. Art mode only." },
+      why: "Also saves a height, normal (OpenGL, +y up), roughness and ambient-occlusion picture beside each one, for 3D programs and game engines. They repeat when the picture does. Art mode only (for pixel art: Maps from depth)." },
+    { k: "maps_depth", label: "Maps from depth", type: "check", def: "off", flag: "--maps --maps-depth",
+      why: "The same maps for pictures of things: scenes, faces, sprites, pixel art too. The shapes come from the picture's real depth (Depth Anything V2, about 5 s), the small relief from its pixels. Also saves a GIF of a lamp going round it. Not for repeating tiles." },
     { k: "maps_strength", label: "Bump steepness", type: "number", min: 0.5, max: 10, step: 0.5, def: "4", flag: "--maps-strength",
       why: "How far the normal map's steeper bumps lean: × 7.5° (4 = 30°)." },
     { k: "maps_detail", label: "Bump detail", type: "number", min: 0, max: 1, step: 0.05, def: "0.5", flag: "--maps-detail",
@@ -3785,7 +3804,7 @@ function tickElapsed() {
 // from the CLI; it's added under any hand-written title, and the ⓘ HELP popups stay as they are.
 // what a render was made with, for labels: its LoRA, or the engine that brings its own
 const loraName = p => p.engine === "klein" && !p.lora ? "FLUX.2 klein" : (p.lora || "default").replace(".safetensors", "");
-const CLI_FLAGS = { engine: "--engine", colors: "--colors", lora: "--lora", lora_strength: "--lora-strength", negative: "--negative", seed: "--seed", n: "--number",
+const CLI_FLAGS = { engine: "--engine", in_layers: "--layers", layer_things: "--layers", layer_fmt: "--layers-format", colors: "--colors", lora: "--lora", lora_strength: "--lora-strength", negative: "--negative", seed: "--seed", n: "--number",
   name: "--name", steps: "--steps", cfg: "--cfg", outPreset: "--out", outW: "--out", outH: "--out", snap_pixels: "--snap-pixels",
   snap_method: "--snap-method", transparent: "--transparent", cutout: "--cutout", cutout_key: "--cutout-key", fit_subject: "--fit-subject",
   fast: "--fast", art: "--art", raw: "--raw", no_sprite_suffix: "--no-sprite-suffix", tile: "--tile", tile_axes: "--tile",
@@ -7708,7 +7727,7 @@ async function init() {
 
   const saved = store.get("form", null);
   if (saved && !store.get("defaults.v2", false)) { saved.showFull = true; store.set("defaults.v2", true); }   // new default, once
-  FORM_DEFAULTS = { subject: "", engine: "sdxl", colors: "", lora: ordered[0], lora_strength: 0.8, kind: "scene background", genre: "",
+  FORM_DEFAULTS = { subject: "", engine: "sdxl", in_layers: false, layer_things: "", layer_fmt: "draw", colors: "", lora: ordered[0], lora_strength: 0.8, kind: "scene background", genre: "",
     era: "1980s DOS game", negative: META.default_negative, outW: 320, outH: 200, snap_pixels: false, snap_method: "unfake", transparent: false, cutout: false, cutout_key: false, fit_subject: false, color_match: "oklab",
     art: false, raw: false, no_sprite_suffix: false, tile: false, tile_axes: "both", palette: "EGA", palette_strength: 0.6, dither: "none", dither_amount: 0.5, despeckle: 2, pixel_angles: 0, angle_grid: "pixel", pixel_size: "", thin_lines: "0", seed: "",
     seedLock: false, n: 1, name: "", steps: "", cfg: "", fast: false, showFull: true, exact: false, exactPos: "", exactNeg: "", exactDirty: false, styles: [] };

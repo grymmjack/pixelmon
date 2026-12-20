@@ -1904,6 +1904,14 @@ def finish(job, files, server):
     art_palette(ja, sprite, job.pal)
     enlarge_output(ja, sprite)
     cutout_output(ja, sprite, server, files)
+    if getattr(ja, "maps", False) and not ja.art and sprite and os.path.isfile(sprite):   # pixel art, as it ended up
+        sys.path.insert(0, _SCRIPT_DIR)
+        from PIL import Image
+        stem = (sprite[:-4] if sprite.endswith(".png") else sprite).rstrip("_")
+        with Image.open(sprite) as im:
+            im.load()
+            files += save_maps(ja, im, stem, None)
+        print(f"      🧱 maps  ->  {os.path.basename(stem)}_height / _normal / _rough / _ao .png + _lamp.gif")
     stamp_recipe(sprite, ja, job.seed, job.subj, server)
     return sprite
 
@@ -2601,7 +2609,7 @@ def main():
         a.engine = "klein"
         bad = [f for f, on in [("--moves", a.moves), ("--effect", a.effect), ("--portrait", a.portrait), ("--animate", a.animate),
                                ("--batch", a.batch), ("--batch-file", a.batch_file), ("--post-sweep", a.post_sweep), ("--raw", a.raw),
-                               ("--art", a.art), ("--cutout", a.cutout), ("--transparent", a.transparent), ("--tile", a.tile)] if on]
+                               ("--art", a.art), ("--cutout", a.cutout), ("--transparent", a.transparent), ("--tile", a.tile), ("--maps", a.maps)] if on]
         if bad:
             p.error(f"--layers makes its own pictures: not with {', '.join(bad)}")
         if not a.prompt and not a.layers_from:
@@ -2714,7 +2722,7 @@ def main():
         return
 
     if a.maps_depth and not (a.maps or a.maps_from):
-        p.error("--maps-depth goes with --maps-from PICTURE (or --maps on an --art render)")
+        p.error("--maps-depth goes with --maps, or --maps-from PICTURE")
     if a.maps_depth and a.tile:
         p.error("--maps-depth is for pictures of things; a tiling texture wants plain --maps")
     if a.maps_from:                      # material maps for existing pictures: no render (--maps-depth asks a server)
@@ -2757,9 +2765,10 @@ def main():
     a.flatten = (0.6 if a.surface else 0.0) if a.flatten is None else a.flatten
     if not 0.0 <= a.flatten <= 1.0:
         p.error("--flatten must be 0..1")
-    if (a.flatten > 0 or a.maps) and not a.art:
-        p.error("--flatten / --maps work on --art (or --surface) pictures; for pixel art make the maps after: "
-                "--maps-from PICTURE --maps-depth")
+    if a.maps and a.raw:
+        p.error("--maps: not with --raw")
+    if (a.flatten > 0 or (a.maps and not a.maps_depth)) and not a.art:
+        p.error("--flatten / --maps work on --art (or --surface) pictures; for pixel art add --maps-depth")
 
     # Mode-dependent defaults (only when the user didn't override them):
     #   --art  -> full-res illustration: bigger canvas, illustration-tuned negative.

@@ -867,6 +867,19 @@ def main():
           [l.name for l in got])
     check("--layers: short names for DRAW's 16 letters", [layers.layer_name(x) for x in ("the stone gate and wall", "a dragon", layers.MAIN)]
           == ["stone gate", "dragon", "figure"])
+    import server as gui
+    form = {"prompt": "a knight at a gate", "engine": "klein", "out": "320x200", "palette": "none", "n": 2,
+            "layers": {"things": "the knight; the gate", "formats": ["draw"]}}
+    argv = gui.build_argv(form)
+    try:
+        gui.build_argv({**form, "art": True})
+        refused = False
+    except ValueError:
+        refused = True
+    deep = gui.build_argv({"prompt": "x", "engine": "klein", "palette": "none", "adv": {"maps_depth": True}})
+    check("GUI form: layers with a new picture, and maps from depth", "--layers-from" not in argv and refused
+          and argv[argv.index("--layers") + 1] == "the knight, the gate" and gui.layers_total(form) == 10
+          and "--maps" in deep and "--maps-depth" in deep, argv)
     t = portrait.timeline([portrait.GESTURES["blink"][1], portrait.GESTURES["smoke"][1]])
     shown = {s[1] for s, _ in t}
     check("portraits: gestures share one loop, each on its own clock",

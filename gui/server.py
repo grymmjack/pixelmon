@@ -848,8 +848,10 @@ def adv_argv(adv, art, has_control, has_mask, mask_mode="fill", rough=False):
     v = num("flatten", float, 0, 1)
     if v is not None:
         out += ["--flatten", f"{v:g}"]
-    if val("maps"):
+    if val("maps") or val("maps_depth"):
         out.append("--maps")
+        if val("maps_depth"):                    # from the picture's real depth: pixel art too
+            out.append("--maps-depth")
         for key, flag, lo, hi in (("maps_strength", "--maps-strength", 0.5, 10), ("maps_detail", "--maps-detail", 0, 1)):
             v = num(key, float, lo, hi)
             if v is not None:
@@ -1212,18 +1214,27 @@ def portrait_total(p):
 LAYER_FORMATS = ("draw", "psd", "ora", "xcf")
 
 
+def layer_flags(q):
+    """{things, formats} -> --layers "the knight, the gate" --layers-format draw."""
+    things = [x.strip() for x in re.split(r"[;,]", str(q.get("things") or "")) if x.strip()]
+    if len(things) > 8 or any(len(x) > 80 or x.startswith("-") for x in things):
+        raise ValueError("layers: name up to 8 things, 80 letters each")
+    fmts = [f for f in (q.get("formats") or ["draw"]) if f in LAYER_FORMATS] or ["draw"]
+    return ["--layers"] + ([", ".join(things)] if things else []) + ["--layers-format", ",".join(fmts)]
+
+
+def split_job(p):
+    """A 🧅 job that splits a finished picture (the form's own layers come with a new render)."""
+    return bool(isinstance(p.get("layers"), dict) and p["layers"].get("src"))
+
+
 def layers_argv(p, server, src=None):
     """🧅 split a finished picture into layers with FLUX.2 klein: {things, formats} -> pixelmon --layers-from SRC
     --layers "the knight, the gate"."""
     q = p["layers"] if isinstance(p.get("layers"), dict) else {}
     if not q.get("src"):
         raise ValueError("layers: no picture")
-    things = [x.strip() for x in re.split(r"[;,]", str(q.get("things") or "")) if x.strip()]
-    if len(things) > 8 or any(len(x) > 80 or x.startswith("-") for x in things):
-        raise ValueError("layers: name up to 8 things, 80 letters each")
-    fmts = [f for f in (q.get("formats") or ["draw"]) if f in LAYER_FORMATS] or ["draw"]
-    argv = [PIXELMON, "--layers-from", src or "<the picture>"] + (["--layers", ", ".join(things)] if things else [])
-    argv += ["--layers-format", ",".join(fmts), "--server", server, "--no-open"]
+    argv = [PIXELMON, "--layers-from", src or "<the picture>"] + layer_flags(q) + ["--server", server, "--no-open"]
     seed = p.get("seed")
     if seed not in (None, "") and 0 <= int(seed) <= 2**31 - 1:
         argv += ["--seed", str(int(seed))]
@@ -1246,8 +1257,8 @@ def depthmaps_argv(p, server, src=None):
 
 
 def layers_total(p):
-    """The flat picture, the background, a layer per thing, the parallax GIF."""
-    return 3 + max(1, len([x for x in re.split(r"[;,]", str(p["layers"].get("things") or "")) if x.strip()]))
+    """The flat picture, the background, a layer per thing, the parallax GIF (of each picture)."""
+    return (1 if split_job(p) else int(p.get("n") or 1)) * (3 + max(1, len([x for x in re.split(r"[;,]", str(p["layers"].get("things") or "")) if x.strip()])))
 
 
 def strip_of(path):
@@ -1395,7 +1406,7 @@ def build_argv(p, steer_dir=None, steer_count=0, init=None, control=None, mask=N
         return sprite_argv(p, servers_for(p))
     if p.get("portrait"):                        # 🙂 a game portrait with klein, still or moving
         return portrait_argv(p, servers_for(p), src)
-    if p.get("layers"):                          # 🧅 a picture in layers
+    if split_job(p):                             # 🧅 a finished picture into layers
         return layers_argv(p, servers_for(p), src)
     if p.get("depthmaps"):                       # 🗺 its maps
         return depthmaps_argv(p, servers_for(p), src)
@@ -1415,6 +1426,19 @@ def build_argv(p, steer_dir=None, steer_count=0, init=None, control=None, mask=N
         if bad:
             raise ValueError(f"FLUX.2 klein can't use {', '.join(bad)}: turn it off, or set Engine to SDXL")
         argv += ["--engine", "klein"]
+    layered = p.get("layers") if isinstance(p.get("layers"), dict) and not (init or control or mask or turn) else None
+    if layered is not None:                      # 🧅 a new picture, in layers
+        if not klein:
+            raise ValueError("layers need the FLUX.2 klein engine")
+        adv_ = p.get("adv") if isinstance(p.get("adv"), dict) else {}
+        bad = [n for n, on in (("art mode", art), ("raw", p.get("raw")), ("transparent bg", p.get("transparent")), ("cut out", p.get("cutout")),
+                               ("a combo sweep", p.get("post_sweep")), ("maps (make them from the finished picture)",
+                                                                       adv_.get("maps") or adv_.get("maps_depth"))) if on]
+        if bad:
+            raise ValueError(f"layers don't go with {', '.join(bad)}")
+        if max((int(x) for x in re.findall(r"\d+", str(p.get("out") or ""))), default=0) > 640:
+            raise ValueError("layers: pictures up to 640 px")
+        argv += layer_flags(layered)
     if art:
         argv.append("--art")
     elif p.get("raw") and not (mask and init) and not p.get("post_sweep"):   # inpaint / sweeps are pixel-art only
@@ -1682,7 +1706,7 @@ def command_preview(p, jobs):
         turn = jobs.gallery_path(p["turnaround"]["src"])
     if p.get("upscale"):
         return shjoin(["pixelmon"] + build_argv(p, up=jobs.upscale_source(p["upscale"]))[1:])
-    if p.get("portrait") or p.get("layers") or p.get("depthmaps"):
+    if p.get("portrait") or split_job(p) or p.get("depthmaps"):
         return shjoin(["pixelmon"] + build_argv(p, src=jobs.portrait_source(p))[1:])
     steer_dir = None
     if len(srcs) == 1:
@@ -1706,7 +1730,7 @@ def scan_outputs(d, job):
     known = {o["file"] for o in job["outputs"]}
     for f in found:
         if f not in known:
-            m = re.search(r"_s(\d+)_", f)
+            m = re.search(r"_s(\d+)[_.]", f)
             job["outputs"].append({"seed": int(m.group(1)) if m else None, "file": f})
     job["outputs"] = [o for o in job["outputs"] if o["file"] in found]
     models = sorted(os.path.basename(f) for f in glob.glob(os.path.join(d, "*.glb"))

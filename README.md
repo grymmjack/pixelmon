@@ -568,7 +568,7 @@ the picture's own pixels, so the layers on top of each other are the picture aga
   layer is left out and it says so. Wording helps: name it as it looks, and list what's really in front first (the
   cauldron before the witch behind it).
 
-In the GUI: click a picture, then **🧅 Layers**.
+In the GUI: with Engine on FLUX.2 klein, tick **🧅 in layers** and name the things; or click a picture you have, then **🧅 Layers**.
 
 ### EGA / Wasteland portrait look (SDXL)
 
@@ -932,7 +932,8 @@ pixelmon --maps-from crate.png --tile                                           
 - **Scenes, faces, sprites:** add `--maps-depth`. Plain maps read the height off the brightness, which suits a wall but
   only embosses a face. With it the shapes come from the picture's real depth (Depth Anything V2 on the render server,
   about 5 s) and only the small relief from its pixels. Works on pixel art at its own size; see-through parts stay flat.
-  Also saves `NAME_lamp.gif`. In the GUI: click a picture, then **🗺 Maps from depth**.
+  Also saves `NAME_lamp.gif`. With a new render: `--maps --maps-depth`. In the GUI: click a picture, then
+  **🗺 Maps from depth**; or ⚙ Advanced › Maps from depth for every render.
   ```bash
   pixelmon --maps-from scene.png raider.png --maps-depth
   ```
