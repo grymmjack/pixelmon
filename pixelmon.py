@@ -125,6 +125,7 @@ def print_help():
         "",
         f"{c['b']}{c['cyan']}EXAMPLES{c['rst']}",
         ex('pixelmon "a fierce dragon"', "best quality (the default)"),
+        ex('pixelmon "a knight on a bridge" --engine klein', "FLUX.2 klein: follows the prompt better"),
         ex('pixelmon "a fierce dragon" --art', "full-res digital art, not pixels"),
         ex('pixelmon "a spider" --style geometric', "sharp, angular style guide"),
         ex('pixelmon "a goblin" -n 8 --palette random', "8 variations, random palettes"),
@@ -151,6 +152,8 @@ def print_help():
         opt("--palette NAME", "none / random / a name (--list-palettes)", "none"),
         opt("--palette-from IMG", "lock to a reference picture's own colours (sets --palette Custom)"),
         opt("--palette-max N", "--palette-from: most colours to take", "all up to 64, else 32"),
+        opt("--engine NAME", "sdxl, or klein = FLUX.2 klein: follows the prompt better, draws better, 4 steps", "sdxl"),
+        opt("--colors N", "no --palette: draw it in its own N best colours (0 = keep all)", "32 klein / 0"),
         opt("--style NAMES", "append proven style guide(s) — see --list-styles"),
         opt("--transparent", "cut out background -> transparent PNG"),
         opt("--cutout", "cut out the subject with BiRefNet on the render server (any background)"),
@@ -186,14 +189,14 @@ def print_help():
         opt("--snap-method M", "unfake (model's own grid, reduced to --out) or snapper", "unfake"),
         opt("--color-match M", "palette lock: oklab (perceptual) or redmean (classic)", "oklab"),
         opt("--fit-subject", "crop to the subject first so it fills the frame — tiny sprites stay readable"),
-        opt("--despeckle N", "remove stray color islands of <= N px (0 = off)", "2"),
+        opt("--despeckle N", "remove stray color islands of <= N px (0 = off)", "2 / 0 klein"),
         opt("--pixel-angles F", "EXPERIMENTAL: clean pixel-art edge angles (0 off, ~1.5)", "0"),
         opt("--angle-grid G", "pixel / square / diagonal / isometric / hex / triangle", "pixel"),
         opt("--pixel-size WxH", "exact art pixel size: 1x1, 2x1, 2x2, 4x1 … (fixes huge snapped pixels)", "auto"),
         opt("--thin-lines N", "1-px outlines: thin dark strokes up to N px (0 off, ~4)", "0"),
         opt("--fast", "LCM mode: ~5x faster, slightly softer"),
         opt("--seed N", "lock / repeat a result (re-run a favorite)", "random"),
-        opt("--steps N", "refinement steps (more = slower)", "25"),
+        opt("--steps N", "refinement steps (more = slower)", "25 / 4 klein"),
         opt("--cfg N", "prompt adherence (higher = stricter)", "7"),
         opt("--lora-strength N", "how strongly to pixelate", "1.0"),
         opt("--bg-tolerance N", "bg color match for --transparent", "16"),
@@ -209,19 +212,19 @@ def print_help():
         opt("--no-check", "don't check the server has every node / input / model first"),
         opt("--dry-run", "show the jobs, prompts and where files go; send nothing"),
         opt("--print-graph", "print the first job's ComfyUI API graph (JSON) and exit"),
-        opt("--smooth MODE", "pre-downscale flatten: mode / median / none", "mode"),
+        opt("--smooth MODE", "render -> art pixels: mode / median / none, or cells (grid fitted to the picture)", "mode / cells klein"),
         opt("--filter MODE", "downscale: nearest (crisp) / box (soft)", "nearest"),
         opt("--preview", "also save an enlarged zoomed-in PNG"),
         opt("--view-scale N", "enlarge factor for --preview", "8"),
         opt('--negative "..."', "negative prompt (what to avoid)"),
         opt("--name NAME", "output filename base", "from prompt"),
-        opt("--res N", "SDXL generation resolution", "1024"),
+        opt("--res N", "generation resolution, long side", "1024 / klein: by size"),
         opt("--pixel-grid N", "art-grid long side before the resize to --size (0 = auto)", "0"),
         opt("--snap-colors N", "colour cap for --snap-pixels (0 = auto)", "0"),
         opt("--sampler NAME", "ksampler sampler", "euler / lcm"),
         opt("--scheduler NAME", "ksampler noise schedule (karras, exponential …)", "normal / sgm_uniform"),
-        opt("--base FILE", "SDXL checkpoint", "sd_xl_base_1.0"),
-        opt("--lora FILE", "pixel-art LoRA", "pixel-art-xl"),
+        opt("--base FILE", "base model for the --engine", "sd_xl_base_1.0 / flux-2-klein-4b-fp8"),
+        opt("--lora FILE", "pixel-art LoRA for the --engine", "pixel-art-xl / pixelart_klein4b"),
         opt("--lcm-lora FILE", "LCM LoRA (used with --fast)", "lcm-lora-sdxl"),
         opt("--no-lora", "base model only (skip pixel LoRA)"),
         opt("--steer DIR", "steer toward a folder of reference images (IPAdapter)"),
@@ -400,6 +403,23 @@ def resolve_styles(style):
     return ", ".join(x for x in adds if x), ", ".join(negs)
 
 
+# --engine klein: FLUX.2 klein 4B, a newer model than SDXL: it follows long prompts (who, where, doing what) and
+# draws far better, in 4 steps. It runs without a negative prompt or CFG, and none of the SDXL add-ons fit it
+# (LoRAs, ControlNet, IPAdapter, the seamless patch), so those stay with --engine sdxl.
+# No trigger word: its pixel LoRA was trained with "PXART4", which klein then WRITES on the picture.
+KLEIN = {"base": "flux-2-klein-4b-fp8.safetensors", "lora": "pixelart_klein4b.safetensors",
+         "clip": "qwen_3_4b_fp8_mixed.safetensors", "vae": "flux2-vae.safetensors"}
+
+
+def is_klein(a):
+    return getattr(a, "engine", "sdxl") == "klein"
+
+
+def klein_res(long_side):
+    """The long side klein paints at for a canvas: 4 px or more per art pixel (it draws blocks of 5-7), 1024..2048."""
+    return max(1024, min(2048, int(round(long_side * 4 / 16.0)) * 16))
+
+
 def is_scene(a, subject):
     """Scenes skip the sprite suffix: --no-sprite-suffix, or the 'scene background'
     caption tag the dos-art LoRAs were trained with."""
@@ -427,6 +447,9 @@ def final_prompts(a, subject):
     elif a.tile:
         # a texture is a surface, not a thing: no "a ...", no sprite suffix, no solid background
         prompt = ", ".join(x for x in ("pixel art texture", subject, a.style_add, TILE_POSITIVE) if x)
+    elif is_klein(a):                       # plain sentences: klein's text encoder is a language model
+        prompt = ", ".join(x for x in (f"A pixel art of {with_article(subject)}", a.style_add,
+                                       "" if is_scene(a, subject) else "game sprite on a plain gray background") if x)
     else:
         parts = [f"pixel, {with_article(subject)}"]
         if a.style_add:
@@ -511,6 +534,46 @@ def parse_post_sweep(spec, p):
     return combos
 
 
+def klein_graph(a, seed, prompt):
+    """FLUX.2 klein's own loaders and sampler, ending in node 8 (the picture) like the SDXL graph does."""
+    g = {
+        "4": {"class_type": "UNETLoader", "inputs": {"unet_name": a.base, "weight_dtype": "default"}},
+        "9": {"class_type": "CLIPLoader", "inputs": {"clip_name": KLEIN["clip"], "type": "flux2", "device": "default"}},
+        "14": {"class_type": "VAELoader", "inputs": {"vae_name": KLEIN["vae"]}},
+        "6": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["9", 0], "text": prompt}},
+        "5": {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": a.gen_w, "height": a.gen_h, "batch_size": 1}},
+        "k1": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
+        "k2": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": a.sampler}},
+        "k3": {"class_type": "Flux2Scheduler", "inputs": {"steps": a.steps, "width": a.gen_w, "height": a.gen_h}},
+        "k4": {"class_type": "BasicGuider", "inputs": {"model": ["4", 0], "conditioning": ["6", 0]}},
+        "3": {"class_type": "SamplerCustomAdvanced",
+              "inputs": {"noise": ["k1", 0], "guider": ["k4", 0], "sampler": ["k2", 0], "sigmas": ["k3", 0],
+                         "latent_image": ["5", 0]}},
+        "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["14", 0]}},
+    }
+    if not a.no_lora and not a.art:
+        g["15"] = {"class_type": "LoraLoaderModelOnly",
+                   "inputs": {"model": ["4", 0], "lora_name": a.lora, "strength_model": a.lora_strength}}
+        g["k4"]["inputs"]["model"] = ["15", 0]
+    return g
+
+
+def add_cutout(a, g, prefix):
+    """--cutout: BiRefNet finds the subject in the full-size picture (before any pixelation, where it's
+    clearest); cutout_output() shrinks this mask onto the finished file the same way the picture was (with
+    --smooth cells the palette node has already done it, on its own grid)."""
+    if getattr(a, "cutout", False) and ("10" in g or "11" in g) and not (a.fit_subject and "10" in g):
+        # (--fit-subject crops before pixelating, so its mask wouldn't line up: that one is cut out after)
+        src = g["10"]["inputs"]["image"] if "10" in g else g["11"]["inputs"]["images"]
+        g["c1"] = {"class_type": "LoadBackgroundRemovalModel", "inputs": {"bg_removal_name": a.cutout_model}}
+        g["c2"] = {"class_type": "RemoveBackground", "inputs": {"bg_removal_model": ["c1", 0], "image": src}}
+        g["c3"] = {"class_type": "MaskToImage", "inputs": {"mask": ["c2", 0]}}
+        mask = ["c3", 0]
+        if "10" in g and a.smooth == "cells" and not a.snap_pixels:      # its grid moves: the mask has to move with it
+            g["10"]["inputs"]["cut_mask"], mask = mask, ["10", 2]
+        g["c4"] = {"class_type": "SaveImage", "inputs": {"filename_prefix": prefix + "_cutmask", "images": mask}}
+
+
 def build_graph(a, seed, palette=None, subject=None, server=None):
     palette = palette or a.palette
     subject = subject if subject is not None else a.prompt
@@ -522,7 +585,7 @@ def build_graph(a, seed, palette=None, subject=None, server=None):
     ow, oh = (a.sw, a.sh) if a.art else (a.gen_w, a.gen_h) if a.raw else (a.ow * a.enlarge, a.oh * a.enlarge)
     prefix = f"pixelmon/{name}_{ow}x{oh}_{tag}_s{seed}"
 
-    g = {
+    g = klein_graph(a, seed, prompt) if is_klein(a) else {
         "4": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": a.base}},
         "5": {"class_type": "EmptyLatentImage",
               "inputs": {"width": a.gen_w, "height": a.gen_h, "batch_size": 1}},
@@ -564,6 +627,8 @@ def build_graph(a, seed, palette=None, subject=None, server=None):
                               "out_width": a.ow, "out_height": a.oh, "despeckle": a.despeckle,
                               "pixel_angles": a.pixel_angles, "angle_grid": a.angle_grid,
                               "pixel_w": a.px_w, "pixel_h": a.px_h, "thin_lines": a.thin_lines,
+                              # only when asked: a box with an older node still renders everything else
+                              **({"auto_colors": a.colors} if palette == "none" and getattr(a, "colors", 0) else {}),
                               **({"tile": a.tile} if a.tile else {})}}
         g["11"] = {"class_type": "SaveImage",
                    "inputs": {"filename_prefix": prefix + "_sprite", "images": ["10", 0]}}
@@ -580,6 +645,10 @@ def build_graph(a, seed, palette=None, subject=None, server=None):
                 g[f"p{k}"] = node
                 g[f"s{k}"] = {"class_type": "SaveImage",
                               "inputs": {"filename_prefix": f"{prefix}_v{k:03d}-{post_tag(combo)}_sprite", "images": [f"p{k}", 0]}}
+
+    if is_klein(a):                         # nothing below fits it: LoRA chain, IPAdapter, ControlNet, inpainting, tiling
+        add_cutout(a, g, prefix)
+        return g
 
     # Chain LoRAs onto the base: SDXL -> [Pixel Art XL] -> [LCM if --fast].
     # Each LoraLoader patches both the model and the text encoder (clip), so we
@@ -723,15 +792,7 @@ def build_graph(a, seed, palette=None, subject=None, server=None):
         if "11" in g and not a.art:          # art: made in finish, after the resize / flatten
             g["71"] = {"class_type": "TilePreview", "inputs": {"image": g["11"]["inputs"]["images"], "repeat": 3, "tiling": a.tile}}
             g["72"] = {"class_type": "SaveImage", "inputs": {"filename_prefix": prefix + "_tiled", "images": ["71", 0]}}
-    if getattr(a, "cutout", False) and ("10" in g or "11" in g) and not (a.fit_subject and "10" in g):
-        # (--fit-subject crops before pixelating, so its mask wouldn't line up: that one is cut out after)
-        # --cutout: BiRefNet finds the subject in the full-size picture (before any pixelation, where it's
-        # clearest); cutout_output() shrinks this mask onto the finished file the same way the picture was
-        src = g["10"]["inputs"]["image"] if "10" in g else g["11"]["inputs"]["images"]
-        g["c1"] = {"class_type": "LoadBackgroundRemovalModel", "inputs": {"bg_removal_name": a.cutout_model}}
-        g["c2"] = {"class_type": "RemoveBackground", "inputs": {"bg_removal_model": ["c1", 0], "image": src}}
-        g["c3"] = {"class_type": "MaskToImage", "inputs": {"mask": ["c2", 0]}}
-        g["c4"] = {"class_type": "SaveImage", "inputs": {"filename_prefix": prefix + "_cutmask", "images": ["c3", 0]}}
+    add_cutout(a, g, prefix)
     g["6"]["inputs"]["clip"] = clip_src
     g["7"]["inputs"]["clip"] = clip_src
     g["3"]["inputs"]["model"] = model_src
@@ -834,7 +895,7 @@ def submit(graph, server=None):
 # ControlNet fails mid-batch. Ask each box once (/object_info/<node>, cached) before sending it work.
 CHECKS_OFF = False          # --no-check
 _OBJ_INFO = {}              # (server, class) -> its object_info entry, or None when the server has no such node
-MODEL_INPUTS = {"ckpt_name", "lora_name", "control_net_name", "ipadapter_file", "clip_name", "unet_name",
+MODEL_INPUTS = {"ckpt_name", "lora_name", "vae_name", "control_net_name", "ipadapter_file", "clip_name", "unet_name",
                 "bg_removal_name", "model_name"}
 UPLOAD_NODES = {"LoadImage", "LoadImageMask"}     # their file list is what this run uploads
 
@@ -896,7 +957,7 @@ def _model_groups():
     so the hint can't drift from it."""
     groups, flag = {}, ""
     flags = {"WANT_LAB": "--lab", "WANT_STEER": "--steer", "WANT_DEPTH": "--depth", "WANT_3D": "--3d",
-             "WANT_JUGG": "--juggernaut", "WANT_UPSCALE": "--upscale"}
+             "WANT_JUGG": "--juggernaut", "WANT_UPSCALE": "--upscale", "WANT_KLEIN": "--klein"}
     try:
         with open(os.path.join(_SCRIPT_DIR, "download-models.sh"), encoding="utf-8") as f:
             for line in f:
@@ -2095,18 +2156,20 @@ def main():
                    help="with --pixel-angles: which edge angles are allowed. pixel = all pixel-art ratios "
                         "(DRAW's angle snap); square = 0/90; diagonal = +45; isometric = 2:1 + vertical; "
                         "hex = flats + 45 (DRAW's flat-top hex); triangle = flats + 1:2 (~60). default pixel")
-    p.add_argument("--despeckle", type=int, default=2, metavar="N",
+    p.add_argument("--despeckle", type=int, default=None, metavar="N",
                    help="after the palette lock, recolor stray same-color islands of <= N pixels "
-                        "to their surroundings (kills random speckle noise). default 2, 0 = off. "
+                        "to their surroundings (kills random speckle noise). default 2 (0 with --smooth cells, which makes none), 0 = off. "
                         "skipped with --dither")
     p.add_argument("--snap-colors", dest="snap_colors", type=int, default=0,
                    help="color cap for --snap-pixels (0 = auto)")
-    p.add_argument("--smooth", choices=["mode", "median", "none"], default="mode",
-                   help="flatten noise before downscaling (mode=cleanest). default mode")
+    p.add_argument("--smooth", choices=["mode", "median", "none", "cells"], default=None,
+                   help="how the render becomes art pixels: mode / median flatten noise, then shrink; none = just shrink; "
+                        "cells = move the grid's lines onto the edges the model drew and give each cell its main "
+                        "colour (for models whose pixels drift). default mode, cells with --engine klein")
     p.add_argument("--filter", choices=["box (area average)", "nearest"],
                    default="nearest", help="downscale: nearest (crisp) / box (soft). default nearest")
     p.add_argument("--steps", type=int, default=None,
-                   help="sampling steps (default 25, or 8 with --fast)")
+                   help="sampling steps (default 25, 8 with --fast, 4 with --engine klein)")
     p.add_argument("--cfg", type=float, default=None,
                    help="prompt strength (default 7, or 1.5 with --fast)")
     p.add_argument("--seed", type=int, default=-1, help="-1 = random each run")
@@ -2139,8 +2202,17 @@ def main():
                         "or host[:port]/URL. comma-list = RENDER FARM, jobs fan across all "
                         "GPUs (e.g. 'rtx,titan,local'). default: $PIXELMON_SERVER, else servers.json "
                         "\"_default\", else local")
-    p.add_argument("--base", default=None, help="SDXL base checkpoint (default sd_xl_base_1.0; juggernautXL_v9 with --surface)")
-    p.add_argument("--lora", default="pixel-art-xl.safetensors", help="pixel-art LoRA")
+    p.add_argument("--engine", choices=["sdxl", "klein"], default="sdxl",
+                   help="the image model: sdxl (default; every option works with it) or klein = FLUX.2 klein 4B: follows "
+                        "the prompt far better (several figures, actions, places), better drawing, 4 steps. no "
+                        "negative prompt / CFG, and no SDXL add-ons (--steer, --depth, --control, --init, --mask, "
+                        "--tile, --fast, --moves, SDXL LoRAs). models: ./download-models.sh --klein")
+    p.add_argument("--colors", type=int, default=None, metavar="N",
+                   help="with no --palette: draw the picture in its own N best colours (2..256; a palette made for each "
+                        "picture, --dither works with it). 0 = keep every colour. default 32 with --engine klein, else 0")
+    p.add_argument("--base", default=None, help="base model: an SDXL checkpoint (default sd_xl_base_1.0; juggernautXL_v9 "
+                        "with --surface), or with --engine klein a FLUX.2 klein model (default flux-2-klein-4b-fp8)")
+    p.add_argument("--lora", default=None, help="pixel-art LoRA, made for the --engine (default pixel-art-xl; klein: pixelart_klein4b)")
     # --- steering: nudge output toward a folder of reference images (IPAdapter) ---
     p.add_argument("--steer", default=None, metavar="DIR|IMG",
                    help="steer output toward reference image(s) via IPAdapter (a folder, or one image)")
@@ -2228,7 +2300,8 @@ def main():
                    help="CLIP-vision model file (in models/clip_vision/)")
     p.add_argument("--lora-strength", dest="lora_strength", type=float, default=1.0,
                    help="LoRA strength. default 1.0 (try 1.2 for stronger pixelation)")
-    p.add_argument("--res", type=int, default=1024, help="SDXL generation resolution. default 1024")
+    p.add_argument("--res", type=int, default=None, help="generation resolution, long side. default 1024 "
+                        "(--engine klein: 1024..2048, 4 px per art pixel)")
     p.add_argument("--pixel-grid", dest="pixel_grid", type=int, default=0,
                    help="logical pixel resolution (long side) before upscaling to --size; "
                         "0 = auto. For clean pixel art at a big --size, set a value that divides "
@@ -2418,6 +2491,8 @@ def main():
         return upscale.run(sys.modules[__name__], a, p)
     if a.upscale_model or a.repair or a.upscale_to or a.pixel_art:
         p.error("--upscale-model / --repair / --upscale-to / --pixel-art go with --upscale or --fix-jpeg PICTURE")
+    if is_klein(a) and (a.mesh or a.turnaround):
+        p.error("--engine klein can't do --mesh / --turnaround (made for SDXL): use --engine sdxl")
     if a.mesh or a.turnaround:               # 3D: a model, and rotation sprites painted from it (turnaround.py)
         import turnaround
         return turnaround.run(sys.modules[__name__], a, p)
@@ -2427,6 +2502,32 @@ def main():
     if a.list_styles:
         print_styles()
         return
+    if is_klein(a):
+        bad = [f for f, on in [("--steer", a.steer), ("--depth", a.depth), ("--control", a.control), ("--init", a.init),
+                               ("--mask", a.mask), ("--tile", a.tile), ("--surface", a.surface), ("--fast", a.fast),
+                               ("--animate", a.animate), ("--moves", a.moves), ("--effect", a.effect)] if on]
+        if bad:
+            p.error(f"--engine klein can't do {', '.join(bad)} (made for SDXL): drop "
+                    f"{'it' if len(bad) == 1 else 'them'}, or use --engine sdxl")
+        unused = [f for f, on in [("--negative", a.negative), ("--cfg", a.cfg is not None),
+                                  ("--scheduler", a.scheduler)] if on]
+        if unused:
+            print(f"   note: {', '.join(unused)} {'has' if len(unused) == 1 else 'have'} no effect with --engine klein")
+        a.negative, a.cfg, a.scheduler = "", 1.0, "flux2"
+        a.base, a.lora = a.base or KLEIN["base"], a.lora or KLEIN["lora"]
+        a.steps = 4 if a.steps is None else a.steps
+        a.sampler = a.sampler or "euler"
+    a.lora = a.lora or "pixel-art-xl.safetensors"
+    a.smooth = a.smooth or ("cells" if is_klein(a) else "mode")
+    if a.despeckle is None:
+        a.despeckle = 0 if a.smooth == "cells" else 2
+    if a.colors is not None and a.colors != 0 and not 2 <= a.colors <= 256:
+        p.error("--colors must be 2..256, or 0 to keep every colour")
+    if a.colors and (a.palette != "none" or a.palette_from or a.art or a.raw):
+        p.error("--colors makes the palette from the picture: not with --palette, --palette-from, --art or --raw")
+    a.colors = (32 if is_klein(a) else 0) if a.colors is None else a.colors
+    if a.res is None and not is_klein(a):
+        a.res = 1024
     if a.custom_hex:                     # #0af -> #00aaff (older palette nodes only take 6 digits)
         hexes = [t.lstrip("#") for t in a.custom_hex.replace(",", " ").split()]
         a.custom_hex = " ".join("#" + ("".join(c * 2 for c in h) if len(h) == 3 else h) for h in hexes)
@@ -2690,17 +2791,21 @@ def main():
             if max(a.sw, a.sh) > 1024:
                 a.sw, a.sh = a.ow, a.oh
 
-        a.gen_w = a.res if a.sw >= a.sh else _r64(a.res * a.sw / a.sh)
-        a.gen_h = a.res if a.sh >= a.sw else _r64(a.res * a.sh / a.sw)
+        res, snap = a.res, _r64
+        if is_klein(a):                  # any multiple of 16, so 320x200 is painted at exactly its own shape
+            res = a.res or (1024 if a.art else klein_res(max(a.sw, a.sh)))
+            snap = lambda v: max(64, int(round(v / 16.0)) * 16)
+        a.gen_w = res if a.sw >= a.sh else snap(res * a.sw / a.sh)
+        a.gen_h = res if a.sh >= a.sw else snap(res * a.sh / a.sw)
 
-        if a.art and (max(a.sw, a.sh) > a.res or a.sw != a.sh):
+        if a.art and (max(a.sw, a.sh) > res or a.sw != a.sh):
             # Art mode paints SDXL's own ~1-megapixel size for the picture's shape (1344x768 for 16:9, 2048x512
             # for a 4:1 strip) and resizes that to W x H. Painting straight at 1920+ repeats the subject and 4K
             # doesn't fit an 8 GB card; keeping the long side at --res instead squeezed the short side (a
             # 1024x256 strip was painted at 1024x256), and SDXL that far under its size makes burnt, blobby
             # abstracts - what made --tile strips look fried. SDXL can't draw at 256 px either way.
             ar = max(0.25, min(4.0, a.sw / a.sh))           # SDXL's widest shapes are about 4:1
-            a.gen_w, a.gen_h = _r64(a.res * ar ** 0.5), _r64(a.res / ar ** 0.5)
+            a.gen_w, a.gen_h = _r64(res * ar ** 0.5), _r64(res / ar ** 0.5)
 
     apply_size(a)
 
@@ -2849,9 +2954,9 @@ def main():
         return
 
     total = len(jobs)
-    per = 20 if a.fast else 100  # rough seconds/image for the ETA
+    per = 10 if is_klein(a) else 20 if a.fast else 100  # rough seconds/image for the ETA
     art_pal = f" + {a.palette} @ {a.palette_strength:g}" if a.palette != "none" and a.palette_strength > 0 else ""
-    pal_label = ("ART / full-res" + art_pal) if a.art else "RAW / model output (no pixel step)" if a.raw else ("random" if a.palette == "random" else a.palette)
+    pal_label = ("ART / full-res" + art_pal) if a.art else "RAW / model output (no pixel step)" if a.raw else ("random" if a.palette == "random" else f"its own {a.colors} colours" if a.colors else a.palette)
     style_label = f"  |  style: {a.style}" if a.style else ""
     many = bool(a.batch or a.batch_file)
     subj_label = (f"{len(subjects)} rows from {os.path.basename(a.batch_file)}" if a.batch_file else
@@ -2867,7 +2972,7 @@ def main():
         print(f"🌐 rendering on remote server {SERVER} (results fetched back here)")
     print(f"🎨 {subj_label}  |  {size_label}  |  {pal_label}"
           f"{' |  transparent' if a.transparent else ''}{style_label}  |  "
-          f"{'FAST/LCM' if a.fast else 'quality'} {a.steps}st  |  {count_label}")
+          f"{'FAST/LCM' if a.fast else 'FLUX.2 klein' if is_klein(a) else 'quality'} {a.steps}st  |  {count_label}")
     if a.show_prompt or a.dry_run:
         lora = ("none" if a.no_lora or a.art else f"{a.lora} @ {a.lora_strength:g}") + \
                (f" + {a.lcm_lora}" if a.fast else "")
@@ -2887,7 +2992,7 @@ def main():
         return
     if total > 1:
         eta = total * per
-        tip = "" if a.fast else "  (tip: add --fast for quick variations)"
+        tip = "" if a.fast or is_klein(a) else "  (tip: add --fast for quick variations)"
         print(f"   ~{eta // 60}m{eta % 60:02d}s estimated{tip}")
 
     if a.depth:

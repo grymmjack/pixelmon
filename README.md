@@ -26,6 +26,8 @@ pixelmon "a knight" --palette PICO-8 --size 32 --transparent
 **Making pictures**
 - **Pixel art that's really pixel art**: SDXL + the Pixel Art XL LoRA (or any LoRA you pick), then a
   true downscale to the size you ask for (`--size`, `--out` up to 4096), palette-locked and cleaned up.
+- **A second engine, FLUX.2 klein** (`--engine klein`): follows long prompts (who, where, doing what), draws
+  better, 4 steps; each picture in a palette made for it (`--colors`). See [Engines](#engines--sdxl-or-flux2-klein---engine).
 - **56 bundled palettes** (PICO-8, NES, ENDESGA-32, DawnBringer, EGA, C64, Game Boy…), a custom hex
   palette, or **an old sprite's own colours** (`--palette-from`). Perceptual (OKLab) colour matching.
 - **13 dithers** (Bayer 2–16, clustered, Floyd-Steinberg, Jarvis, Stucki, Atkinson, Sierra…) with an
@@ -332,9 +334,9 @@ commands into place (`pixelmon`, `pixelmon-gui`), and copies the shipped preset 
 ```bash
 ./download-models.sh --list     # what you have / what's missing
 ./download-models.sh            # core: SDXL + the style LoRAs              (~7.9 GB)
-./download-models.sh --all      # + LAB, steering, Juggernaut XL           (~25 GB)
+./download-models.sh --all      # + LAB, steering, klein, Juggernaut XL …  (~40 GB)
 ```
-Pick groups with `--lab`, `--steer`, `--depth`, `--juggernaut` instead of `--all`. Files you already have are
+Pick groups with `--lab`, `--steer`, `--depth`, `--juggernaut`, `--klein` instead of `--all`. Files you already have are
 skipped. If a Civitai download asks for a login, make a free key at civitai.com (Account → API
 keys) and run `CIVITAI_TOKEN=<key> ./download-models.sh`.
 
@@ -353,6 +355,9 @@ keys) and run `CIVITAI_TOKEN=<key> ./download-models.sh`.
 | `--depth` | `controlnet/controlnet-depth-sdxl-1.0.safetensors` — [ControlNet depth SDXL](https://huggingface.co/diffusers/controlnet-depth-sdxl-1.0) | 2.5 GB | Steering tab depth lock, `--depth` |
 | `--depth` | `background_removal/birefnet.safetensors` — [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet) | 444 MB | `--depth-mask-bg` |
 | `--juggernaut` | `checkpoints/juggernautXL_v9.safetensors` — [Juggernaut XL v9](https://huggingface.co/RunDiffusion/Juggernaut-XL-v9) | 6.6 GB | optional alternative checkpoint (⚙ Advanced) |
+| `--klein` | `diffusion_models/flux-2-klein-4b-fp8.safetensors` — [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4b-fp8) | 4.1 GB | `--engine klein` |
+| `--klein` | `loras/pixelart_klein4b.safetensors` — [pixel-art LoRA for klein](https://huggingface.co/adirik/pixel-art-lora-flux.2-klein-4B) | 370 MB | `--engine klein`, pixel art |
+| `--klein` | `text_encoders/qwen_3_4b_fp8_mixed.safetensors` ([Qwen3 4B](https://huggingface.co/Comfy-Org/z_image_turbo)), `vae/flux2-vae.safetensors` | 5.9 GB | `--engine klein` |
 | automatic | Depth Anything V2 (via [comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux)) | ~1.3 GB | `--depth`; fetched on first use |
 | automatic | CLIPSeg ([CIDAS/clipseg-rd64-refined](https://huggingface.co/CIDAS/clipseg-rd64-refined)) | ~600 MB | LAB "select by words", `--animate`; fetched on first use |
 
@@ -405,6 +410,8 @@ Run `pixelmon --help` for the full, colorized list. The essentials:
 | `-n, --number N` | how many to make, each a different seed | `1` |
 | `--size N\|WxH` | square `N` (128 = sharpest), or non-square `WxH` e.g. `32x48` for tall character sprites | `128` |
 | `--palette NAME` | `none` (model's colors), `random` (a different one per image), one of **56 bundled** (PICO-8, DAWNBRINGER-16, ENDESGA-32, NES, …, `--list-palettes`), or `Custom` | `none` |
+| `--engine NAME` | the image model: `sdxl`, or `klein` (FLUX.2 klein 4B) — see [Engines](#engines--sdxl-or-flux2-klein---engine) | `sdxl` |
+| `--colors N` | with no `--palette`: draw the picture in its own N best colours (dither works with it); 0 = keep every colour | 32 with klein, else 0 |
 | `--style NAMES` | append proven style guide(s), comma-separated (e.g. `geometric,detailed`) — `--list-styles` | — |
 | `--batch "a,b,c"` | round-robin subjects, one of each per pass, each into its own folder (`-n` = how many of each) | — |
 | `--batch-file FILE` | a sprite list, one per line: `key \| prompt` (or `key \| style \| size \| prompt`); files are named by key — see [Batches](#batches--organizing-output) | — |
@@ -421,7 +428,7 @@ Run `pixelmon --help` for the full, colorized list. The essentials:
 | `--color-match M` | how the palette lock picks each pixel's nearest color: `oklab` (perceptual: keeps hue and lightness as the eye sees them) or `redmean` (the pre-1.9 RGB approximation) | `oklab` |
 | `--init IMG` / `--denoise F` | img2img: start from a picture (keeps its composition; `--denoise` 0–1 = how much changes). Without `--size`/`--out` the result takes the picture's shape (a 320×200 screen → 128×80) | — / `0.6` |
 | `--depth IMG` | **depth lock**: keep a reference's camera angle + geometry, the prompt sets the rest — see [Depth lock](#depth-lock--camera-angle--geometry-from-a-reference---depth) | — |
-| `--despeckle N` | after the palette lock, recolor stray same-color islands of ≤ N px (removes speckle noise); 0 = off | `2` |
+| `--despeckle N` | after the palette lock, recolor stray same-color islands of ≤ N px (removes speckle noise); 0 = off | `2` (0 with klein) |
 | `--transparent` | cut out the background → transparent PNG | off |
 | `--cutout` | cut the subject out with BiRefNet (a background-removal model on the render server); copes with any background — see [Cut-outs](#cut-outs--remake-a-games-sprites-at-the-same-size---cutout---fit-to) | off |
 | `--cutout-key [TOL]` | with `--cutout`, also keep anything further than TOL from the background colour (parts as grey as the backdrop) | off (34 when given) |
@@ -447,11 +454,35 @@ Run `pixelmon --help` for the full, colorized list. The essentials:
 | `--fast` | LCM mode: ~5× faster (8 steps), slightly softer | off |
 | `--server NAME\|host` | render on a remote ComfyUI (alias from `servers.json`, or `host[:port]`/URL); results fetched back over HTTP — see [Render from another machine](#render-from-another-machine---server) | `servers.json` `"_default"`, else local |
 | `--seed N` | lock / repeat a result | random |
-| `--steps`, `--cfg` | refinement steps / prompt adherence | 25 / 7 |
+| `--steps`, `--cfg` | refinement steps / prompt adherence | 25 / 7 (klein: 4 / —) |
 | `--lora-strength N` | how strongly to pixelate | 1.0 |
 | `--custom-hex "…"` | colors for `--palette Custom` | — |
 | `--dry-run` / `--print-graph` | show the jobs, prompts and destinations / print the ComfyUI API graph (JSON) — nothing is sent | — |
 | `--list-servers` | every render server: up?, GPU, queue, can it render this command? | — |
+
+### Engines — SDXL or FLUX.2 klein (`--engine`)
+
+```bash
+./download-models.sh --klein          # once, on the render box (~10.4 GB)
+pixelmon "a knight holding a bridge against three trolls, storm clouds, a burning village behind" \
+         --engine klein --out 320x200 --no-sprite-suffix
+pixelmon "a goblin archer drawing a bow" --engine klein --size 64 --cutout
+```
+
+| | `sdxl` (default) | `klein` (FLUX.2 klein 4B) |
+|---|---|---|
+| Long prompts: several figures, actions, places | gets some of it | gets most of it |
+| LoRAs, styles with their own LoRA, steering, depth lock, ControlNet, LAB, tiles, `--moves`, 3D | all of it | none (refused with a message) |
+| Negative prompt, `--cfg`, `--fast` | yes | not used: always 4 steps |
+| 1024 render on an RTX 3070 8 GB | ~13 s | ~7 s; a 512×512 canvas ~30 s |
+
+Write klein's prompt as a plain sentence. `--style` words, palettes, dither, `--cutout`, `--fit-to`, `--fit-subject`,
+`--art`, `--raw`, batches and the farm work as usual. It sometimes signs a picture or adds lettering: try another seed.
+
+Klein paints the *look* of pixels, in blocks that drift off any fixed grid. So its renders go through `--smooth cells`:
+the grid's lines move onto the edges it really drew and each cell takes its main colour. With no `--palette` the
+picture is then drawn in its own 32 best colours (`--colors 16` suits small sprites, 48–64 rich scenes). Both work
+with SDXL too. They need this version's `custom_nodes/pixelart_palette` on the render box.
 
 ### Style guides (`--style`)
 
@@ -1121,6 +1152,7 @@ USAGE
 
 EXAMPLES
   pixelmon "a fierce dragon"                     best quality (the default)
+  pixelmon "a knight on a bridge" --engine klein  FLUX.2 klein: follows the prompt better
   pixelmon "a fierce dragon" --art               full-res digital art, not pixels
   pixelmon "a spider" --style geometric          sharp, angular style guide
   pixelmon "a goblin" -n 8 --palette random      8 variations, random palettes
@@ -1147,6 +1179,8 @@ OPTIONS
   --palette NAME      none / random / a name (--list-palettes)  [none]
   --palette-from IMG  lock to a reference picture's own colours (sets --palette Custom)
   --palette-max N     --palette-from: most colours to take  [all up to 64, else 32]
+  --engine NAME       sdxl, or klein = FLUX.2 klein: follows the prompt better, draws better, 4 steps  [sdxl]
+  --colors N          no --palette: draw it in its own N best colours (0 = keep all)  [32 klein / 0]
   --style NAMES       append proven style guide(s) — see --list-styles
   --transparent       cut out background -> transparent PNG
   --cutout            cut out the subject with BiRefNet on the render server (any background)
@@ -1182,14 +1216,14 @@ OPTIONS
   --snap-method M     unfake (model's own grid, reduced to --out) or snapper  [unfake]
   --color-match M     palette lock: oklab (perceptual) or redmean (classic)  [oklab]
   --fit-subject       crop to the subject first so it fills the frame — tiny sprites stay readable
-  --despeckle N       remove stray color islands of <= N px (0 = off)  [2]
+  --despeckle N       remove stray color islands of <= N px (0 = off)  [2 / 0 klein]
   --pixel-angles F    EXPERIMENTAL: clean pixel-art edge angles (0 off, ~1.5)  [0]
   --angle-grid G      pixel / square / diagonal / isometric / hex / triangle  [pixel]
   --pixel-size WxH    exact art pixel size: 1x1, 2x1, 2x2, 4x1 … (fixes huge snapped pixels)  [auto]
   --thin-lines N      1-px outlines: thin dark strokes up to N px (0 off, ~4)  [0]
   --fast              LCM mode: ~5x faster, slightly softer
   --seed N            lock / repeat a result (re-run a favorite)  [random]
-  --steps N           refinement steps (more = slower)  [25]
+  --steps N           refinement steps (more = slower)  [25 / 4 klein]
   --cfg N             prompt adherence (higher = stricter)  [7]
   --lora-strength N   how strongly to pixelate  [1.0]
   --bg-tolerance N    bg color match for --transparent  [16]
@@ -1205,19 +1239,19 @@ ADVANCED
   --no-check          don't check the server has every node / input / model first
   --dry-run           show the jobs, prompts and where files go; send nothing
   --print-graph       print the first job's ComfyUI API graph (JSON) and exit
-  --smooth MODE       pre-downscale flatten: mode / median / none  [mode]
+  --smooth MODE       render -> art pixels: mode / median / none, or cells (grid fitted to the picture)  [mode / cells klein]
   --filter MODE       downscale: nearest (crisp) / box (soft)  [nearest]
   --preview           also save an enlarged zoomed-in PNG
   --view-scale N      enlarge factor for --preview  [8]
   --negative "..."    negative prompt (what to avoid)
   --name NAME         output filename base  [from prompt]
-  --res N             SDXL generation resolution  [1024]
+  --res N             generation resolution, long side  [1024 / klein: by size]
   --pixel-grid N      art-grid long side before the resize to --size (0 = auto)  [0]
   --snap-colors N     colour cap for --snap-pixels (0 = auto)  [0]
   --sampler NAME      ksampler sampler  [euler / lcm]
   --scheduler NAME    ksampler noise schedule (karras, exponential …)  [normal / sgm_uniform]
-  --base FILE         SDXL checkpoint  [sd_xl_base_1.0]
-  --lora FILE         pixel-art LoRA  [pixel-art-xl]
+  --base FILE         base model for the --engine  [sd_xl_base_1.0 / flux-2-klein-4b-fp8]
+  --lora FILE         pixel-art LoRA for the --engine  [pixel-art-xl / pixelart_klein4b]
   --lcm-lora FILE     LCM LoRA (used with --fast)  [lcm-lora-sdxl]
   --no-lora           base model only (skip pixel LoRA)
   --steer DIR         steer toward a folder of reference images (IPAdapter)
@@ -1420,6 +1454,7 @@ pixelmon/
 - [ComfyUI](https://github.com/comfyanonymous/ComfyUI) — the engine (GPL-3.0)
 - [SDXL base 1.0](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0) — Stability AI (CreativeML Open RAIL++-M)
 - [Pixel Art XL](https://huggingface.co/nerijs/pixel-art-xl) — nerijs
+- [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4b-fp8) — Black Forest Labs (Apache-2.0), with adirik's [pixel-art LoRA](https://huggingface.co/adirik/pixel-art-lora-flux.2-klein-4B) (Apache-2.0)
 - [LCM-LoRA SDXL](https://huggingface.co/latent-consistency/lcm-lora-sdxl) — Latent Consistency
 - [EGA retro style SDXL](https://civitai.com/models/290771/ega-retro-style-sdxl) — the EGA/Wasteland look (commercial use + derivatives OK, no credit required)
 - [CLIPSeg](https://huggingface.co/CIDAS/clipseg-rd64-refined) — CIDAS, text-prompted segmentation for `--animate` auto-masking

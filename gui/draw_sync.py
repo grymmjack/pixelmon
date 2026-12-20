@@ -101,8 +101,9 @@ def form_params(snap, meta):
     f = dict(snap.get("form") or {})
     lp = meta.get(f.get("lora") or "")
     lp = lp if isinstance(lp, dict) else {}
-    extra = ([lp["trigger"]] if lp.get("trigger") else []) + \
-            ([f[k] for k in ("kind", "genre", "era") if f.get(k)] if lp.get("kinds") else [])
+    klein = f.get("engine") == "klein"                         # no LoRA trigger; the tags are plain words it reads
+    extra = ([lp["trigger"]] if lp.get("trigger") and not klein else []) + \
+            ([f[k] for k in ("kind", "genre", "era") if f.get(k)] if lp.get("kinds") or klein else [])
     p = {"prompt": "SUBJECT", "negative": str(f.get("negative") or "").strip(), "lora": f.get("lora") or "",
          "lora_strength": f.get("lora_strength"), "styles": f.get("styles") or [],
          "out": f"{f['outW']}x{f['outH']}" if f.get("outW") and f.get("outH") else "",
@@ -112,15 +113,17 @@ def form_params(snap, meta):
          "adv": snap.get("adv") or {}, "servers": "rtx"}
     for k in ("snap_pixels", "snap_method", "fit_subject", "color_match", "transparent", "cutout", "cutout_key", "no_sprite_suffix",
               "palette_strength", "dither_amount", "despeckle", "pixel_angles", "angle_grid", "pixel_size", "thin_lines",
-              "steps", "cfg", "fast"):
+              "steps", "cfg", "fast", "engine", "colors"):
         p[k] = f.get(k)
+    if klein:                                                  # what params() leaves out for klein
+        p.update(tile="", fast=False)
     steer, sel = snap.get("steer") or {}, None
-    if steer.get("use") and steer.get("sel"):
+    if steer.get("use") and steer.get("sel") and not klein:
         sel = steer["sel"]
         p.update(steer=sel, steer_strength=steer.get("strength"), steer_weight_type=steer.get("weight"),
                  steer_combine=steer.get("combine"), steer_start=steer.get("start"), steer_end=steer.get("end"))
     dep, depth = snap.get("depth") or {}, None
-    if dep.get("use") and dep.get("ref"):
+    if dep.get("use") and dep.get("ref") and not klein:
         p["depth"] = {k: dep.get(k) for k in ("ref", "strength", "start", "end", "raw", "mask_bg")}
         depth = server.ref_path(dep["ref"])
     return f, p, ", ".join(extra), sel, depth

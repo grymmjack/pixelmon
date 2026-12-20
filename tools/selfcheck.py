@@ -705,6 +705,73 @@ def main():
               ok and runs["pixel here"][1] == [] and "cleaning without it" in runs["pixel here"][2],
               f"{why} {runs['pixel here'][2][-300:]}")
 
+    # --engine klein: its own graph, no SDXL parts, and the SDXL-only options refused instead of ignored
+    g = graph("a knight", "--engine", "klein", "--out", "320x200", "--seed", "7", "--cutout")
+    px = g["10"]["inputs"]
+    used = {v["class_type"] for v in g.values()}
+    check("--engine klein: FLUX.2 loaders + its LoRA, no SDXL checkpoint / KSampler / negative; painted at the canvas's shape",
+          {"UNETLoader", "Flux2Scheduler", "LoraLoaderModelOnly", "RemoveBackground"} <= used
+          and not used & {"CheckpointLoaderSimple", "KSampler", "LoraLoader"} and len(by_class(g, "CLIPTextEncode")) == 1
+          and (g["5"]["inputs"]["width"], g["5"]["inputs"]["height"]) == (1280, 800)
+          and g["15"]["inputs"]["lora_name"] == P.KLEIN["lora"] and "PXART4" not in g["6"]["inputs"]["text"], sorted(used))
+    check("--engine klein: cells grid, no despeckle, its own 32 colours - but none of that with a --palette given",
+          (px["smooth"], px["despeckle"], px.get("auto_colors")) == ("cells", 0, 32)
+          and "auto_colors" not in graph("a knight", "--engine", "klein", "--palette", "EGA")["10"]["inputs"], px)
+    sd = graph("a knight")["10"]["inputs"]
+    check("SDXL's defaults stay: mode, despeckle 2, every colour, nothing an older palette node doesn't know",
+          (sd["smooth"], sd["despeckle"]) == ("mode", 2) and "auto_colors" not in sd, sd)
+    said = []
+    for extra in (["--tile"], ["--fast"], ["--steer", tmp], ["--moves", "walk"], ["--mesh", "x.png"]):
+        err, argv = io.StringIO(), sys.argv
+        sys.argv = ["pixelmon", "a knight", "--engine", "klein", *extra, "--dry-run"]
+        try:
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                P.main()
+            said.append(False)
+        except SystemExit:
+            why_ = err.getvalue().split("error:")[-1]                # past the usage text, which lists every flag
+            said.append(extra[0] in why_ and "--engine sdxl" in why_)
+        finally:
+            sys.argv = argv
+    check("--engine klein refuses what only SDXL can do, naming it", all(said), said)
+    check("a server without klein's models is told to run download-models.sh --klein",
+          P._model_groups().get(P.KLEIN["base"]) == "--klein" and P._model_groups().get(P.KLEIN["vae"]) == "--klein")
+    if Image is not None:
+        import random
+        import numpy as np
+        sys.path.insert(0, os.path.join(HERE, "custom_nodes", "pixelart_palette"))
+        import cells
+        # a 40x40 drawing whose blocks drift: widths 5..7 px, like klein paints them
+        rnd, cols = random.Random(3), [(20, 20, 30), (200, 40, 40), (240, 220, 180), (40, 90, 200)]
+        art = np.array([[cols[rnd.randrange(4)] for _ in range(40)] for _ in range(40)], np.uint8)
+        wx, wy = ([rnd.choice((5, 6, 6, 7)) for _ in range(40)] for _ in range(2))
+        big = Image.fromarray(np.repeat(np.repeat(art, wy, 0), wx, 1))
+        got = np.asarray(cells.cells(big, 40, 40))
+        plain = np.asarray(big.resize((40, 40), Image.NEAREST))
+        hit = lambda x: float((x == art).all(2).mean())
+        check("cells: a drawing whose pixels drift comes back exact (a plain resize doesn't), with no new colours",
+              hit(got) > 0.995 and hit(got) > hit(plain) and {tuple(c) for c in got.reshape(-1, 3).tolist()} <= set(cols),
+              f"cells {hit(got):.3f}, resize {hit(plain):.3f}")
+        # the same drawing as a subject on grey: its mask rides the same grid, and no grey is left in the cut-out
+        inside = np.zeros((40, 40), bool)
+        inside[8:33, 5:30] = True
+        on_grey = np.where(inside[..., None], art, 150).astype(np.uint8)
+        up = lambda x: Image.fromarray(np.repeat(np.repeat(x, wy, 0), wx, 1))
+        pic, msk = cells.cells(up(on_grey), 40, 40, mask=up((inside * 255).astype(np.uint8)))
+        pic, msk = np.asarray(pic), np.asarray(msk) > 0
+        check("cells + --cutout: the mask lands on the same moved grid, with no backdrop colour inside it",
+              (msk == inside).all() and not (pic[msk] == 150).all(1).any(), int((msk != inside).sum()))
+        g = graph("a knight", "--engine", "klein", "--cutout")
+        check("--engine klein --cutout saves the mask the palette node moved, SDXL's stays full size",
+              g["c4"]["inputs"]["images"] == ["10", 2] and g["10"]["inputs"]["cut_mask"] == ["c3", 0]
+              and graph("a knight", "--cutout")["c4"]["inputs"]["images"] == ["c3", 0])
+        spot = np.zeros((64, 64, 3), np.uint8)
+        spot[..., 2] = np.linspace(40, 200, 64).astype(np.uint8)        # a big blue gradient ...
+        spot[30:32, 30:32] = (255, 210, 0)                              # ... and a 4-pixel yellow glint
+        pal = cells.auto_palette(Image.fromarray(spot), 8, lambda c: np.asarray(c, float) / 255)
+        check("auto palette: N colours at most, and a tiny accent keeps its own",
+              2 <= len(pal) <= 8 and any(r > 200 and b < 40 for r, _, b in pal), pal)
+
     # every flag is in the help (a hidden flag is a flag nobody finds)
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):

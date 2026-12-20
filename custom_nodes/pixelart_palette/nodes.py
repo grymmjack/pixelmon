@@ -15,6 +15,7 @@ import numpy as np
 import torch
 from PIL import Image, ImageFilter
 
+from .cells import auto_palette, cells
 from .palettes import ALL_PALETTES, parse_palette
 from .pixel_angles import ANGLE_SETS, snap_angles
 from .seamless import TILE_MODES, CircularVAEDecode, SeamlessTile, TilePreview
@@ -411,7 +412,7 @@ class PixelArtPalette:
                 "view_scale": ("INT", {"default": 8, "min": 1, "max": 32, "step": 1}),
             },
             "optional": {
-                "smooth": (["mode", "median", "none"], {"default": "mode"}),
+                "smooth": (["mode", "median", "none", "cells"], {"default": "mode"}),   # cells = cells.py
                 "pixel_grid": ("INT", {"default": 128, "min": 32, "max": 1024, "step": 8}),
                 "transparent_bg": ("BOOLEAN", {"default": False}),
                 "bg_tolerance": ("INT", {"default": 16, "min": 0, "max": 128, "step": 1}),
@@ -430,12 +431,14 @@ class PixelArtPalette:
                 "pixel_w": ("INT", {"default": 0, "min": 0, "max": 32, "step": 1}),   # 0 = auto
                 "pixel_h": ("INT", {"default": 0, "min": 0, "max": 32, "step": 1}),
                 "custom_hex": ("STRING", {"default": "", "multiline": True}),
+                "auto_colors": ("INT", {"default": 0, "min": 0, "max": 256, "step": 1}),   # palette none: reduce to the picture's own N colours
+                "cut_mask": ("IMAGE",),    # smooth = cells: a cut-out mask of the picture, reduced on the same grid
                 "tile": (["off"] + TILE_MODES, {"default": "off"}),   # seamless texture: wrap at the edges
             },
         }
 
-    RETURN_TYPES = ("IMAGE", "IMAGE")
-    RETURN_NAMES = ("pixels", "preview")
+    RETURN_TYPES = ("IMAGE", "IMAGE", "IMAGE")
+    RETURN_NAMES = ("pixels", "preview", "cut_mask")
     FUNCTION = "process"
     CATEGORY = "image/pixel art"
 
@@ -443,7 +446,7 @@ class PixelArtPalette:
                 downscale_filter, view_scale, smooth="mode", pixel_grid=128,
                 custom_hex="", transparent_bg=False, bg_tolerance=16,
                 snap_pixels=False, snap_colors=0, snap_method="snapper", fit_subject=False, color_match="oklab", out_width=0, out_height=0, despeckle=2,
-                dither_amount=0.75, pixel_angles=0.0, angle_grid="pixel", pixel_w=0, pixel_h=0, thin_lines_w=0, tile="off", **kw):
+                dither_amount=0.75, pixel_angles=0.0, angle_grid="pixel", pixel_w=0, pixel_h=0, thin_lines_w=0, tile="off", auto_colors=0, cut_mask=None, **kw):
         global COLOR_METRIC
         COLOR_METRIC = color_match if color_match in ("oklab", "redmean") else "oklab"
         palette_rgb = None if palette == "none" else parse_palette(palette, custom_hex)
@@ -461,7 +464,7 @@ class PixelArtPalette:
         # noise, which is what made small sprites look fuzzy/speckled.
         def flatten_shrink(src, target_long, resample):
             sw, sh = src.size
-            if smooth != "none" and max(sw, sh) > target_long:
+            if smooth in ("mode", "median") and max(sw, sh) > target_long:
                 block = max(3, int(round(max(sw, sh) / target_long)) | 1)   # odd >= 3
                 fil = ImageFilter.ModeFilter if smooth == "mode" else ImageFilter.MedianFilter
                 src = _wrap_filter(src, fil(size=block), block, tile)
@@ -491,7 +494,18 @@ class PixelArtPalette:
         if pixel_w > 0 and pixel_h > 0 and out_width > 0 and out_height > 0 and not unfake:
             grid = (max(1, round(out_width / pixel_w)), max(1, round(out_height / pixel_h)))
 
-        if grid:
+        if smooth == "cells" and not snap_pixels:
+            # cells: straight to the art grid, its lines moved onto the edges the model drew (cells.py)
+            if not grid:
+                cw, ch = (out_width, out_height) if out_width > 0 and out_height > 0 else pil.size
+                k = min(downscale_to, pixel_grid) / max(cw, ch)
+                grid = (max(1, round(cw * k)), max(1, round(ch * k)))
+            if cut_mask is None:
+                small = cells(pil, *grid)
+            else:
+                small, small_mask = cells(pil, *grid, mask=_tensor_to_pil(cut_mask))
+                cut_mask = _pil_to_tensor(small_mask)
+        elif grid:
             gw, gh = grid
             if snap_pixels:
                 # the snapper cleans up at our grid instead of guessing its own (often far too coarse) one
@@ -500,7 +514,7 @@ class PixelArtPalette:
                 small = small.resize((gw, gh), Image.NEAREST)
             else:
                 src = pil
-                if smooth != "none":
+                if smooth in ("mode", "median"):
                     block = max(3, int(round(pil.width / gw)) | 1)
                     fil = ImageFilter.ModeFilter if smooth == "mode" else ImageFilter.MedianFilter
                     src = _wrap_filter(pil, fil(size=block), block, tile)
@@ -543,7 +557,9 @@ class PixelArtPalette:
         # grid (the snapper's res, or the grid-reduced size), so dither patterns
         # and speckle islands are measured in real art pixels. The exact output
         # canvas is applied last.
-        if palette == "none":
+        if palette_rgb is None and auto_colors > 1:
+            palette_rgb = auto_palette(small, auto_colors, _oklab)
+        if palette_rgb is None:
             pixels = small.convert("RGB")          # keep the model's own colors
         elif dithering != "none":
             pixels = _quantize_dither(small, palette_rgb, dithering, dither_amount)
@@ -577,7 +593,8 @@ class PixelArtPalette:
 
         pw, ph = pixels.size
         preview = pixels.resize((pw * view_scale, ph * view_scale), Image.NEAREST)
-        return (_pil_to_tensor(pixels), _pil_to_tensor(preview))
+        return (_pil_to_tensor(pixels), _pil_to_tensor(preview),
+                image[:1, :, :, :3] * 0 if cut_mask is None else cut_mask)
 
 
 NODE_CLASS_MAPPINGS = {"PixelArtPalette": PixelArtPalette, "SeamlessTile": SeamlessTile,

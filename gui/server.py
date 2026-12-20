@@ -335,7 +335,7 @@ def full_prompt(p):
         style_add = style_neg = ""
     else:
         style_add, style_neg = pm.resolve_styles(",".join(p.get("styles") or []))
-        a = types.SimpleNamespace(art=art, no_sprite_suffix=bool(p.get("no_sprite_suffix")),
+        a = types.SimpleNamespace(art=art, engine="klein" if is_klein(p) else "sdxl", no_sprite_suffix=bool(p.get("no_sprite_suffix")),
                                   tile=p.get("tile") if p.get("tile") in ("both", "x", "y") else None,
                                   style_add=style_add, style_neg=style_neg,
                                   negative=str(p.get("negative") or "").strip()
@@ -343,11 +343,13 @@ def full_prompt(p):
         pos, neg = pm.final_prompts(a, str(p.get("prompt") or "").strip())
     warnings = prompt_warnings(p, pm)
     lora = str(p.get("lora") or "")
-    if art or lora == "(none)":
+    if is_klein(p):
+        neg, lora = "", "none" if art else pm.KLEIN["lora"]      # it takes no negative prompt
+    elif art or lora == "(none)":
         lora = "none"
     elif lora:
         lora = f"{lora} @ {float(p.get('lora_strength') or 1):g}"
-    if p.get("fast"):
+    if p.get("fast") and not is_klein(p):
         lora += " + lcm-lora-sdxl.safetensors"
     return {"positive": pos, "negative": neg, "lora": lora, "warnings": warnings}
 
@@ -364,6 +366,12 @@ def _words(text):
     return set(w for w in re.findall(r"[a-z][a-z-]{2,}", re.sub(r":[\d.]+\)", ")", text.lower())) if w not in STOP)
 
 
+def is_klein(p):
+    """--engine klein for these params? LAB edits, evolve and 3D are SDXL pipelines whatever the form says."""
+    return str(p.get("engine") or "sdxl") == "klein" and not any(
+        p.get(k) for k in ("parent", "control", "inpaint", "lab_init", "turnaround"))
+
+
 def prompt_warnings(p, pm):
     """The setup wizard: combinations that fight themselves, each with one-click fixes.
     Returns [{"text": ..., "fixes": [{"label", "action", ...}]}]; the first fix is the recommended one."""
@@ -374,7 +382,8 @@ def prompt_warnings(p, pm):
     kind, art = str(form.get("kind") or ""), bool(p.get("art"))
     styles = list(p.get("styles") or [])
     lp = load_presets().get(str(p.get("lora") or "")) or {}
-    dos = bool(lp.get("kinds")) and not art                      # a dos-art LoRA (trained with caption tags)
+    klein = is_klein(p)
+    dos = bool(lp.get("kinds")) and not art and not klein                      # a dos-art LoRA (trained with caption tags)
     m = re.fullmatch(r"(\d+)x(\d+)", str(p.get("out") or ""))
     w, h = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
     out = []
@@ -393,6 +402,15 @@ def prompt_warnings(p, pm):
     setf = lambda label, field, value: {"label": label, "action": "set", "field": field, "value": value}
     size = lambda wh: {"label": f"size → {wh.replace('x', '×')}", "action": "size", "value": wh}
 
+    if klein:
+        off = [n for n, on in (("steering", form.get("_steer")), ("depth lock", form.get("_depth")),
+                               ("seamless tile", form.get("tile")), ("fast", form.get("fast"))) if on]
+        if off:
+            warn(f"FLUX.2 klein can't use {', '.join(off)} — made for SDXL, so left out of this render",
+                 setf("engine → SDXL", "engine", "sdxl"))
+        if not art and int(p.get("despeckle") or 0) > 0:
+            warn("despeckle wipes out 1–2 pixel details (eyes, glints) that klein draws cleanly",
+                 setf("despeckle → 0", "despeckle", 0))
     # 4. dos-art LoRA hygiene
     if dos and not kind:
         first = "game sprite" if subj & CHARACTER_WORDS else "scene background"
@@ -424,7 +442,7 @@ def prompt_warnings(p, pm):
         warn(f"{w}×{h} is bigger than the 320×200-era art this LoRA learned — expect coarser, less authentic pixels"
              + (" (and snap pixels picks its own coarse grid)" if p.get("snap_pixels") else ""),
              size("128x128" if kind in ("character portrait", "game sprite") else "320x200"))
-    if "ega" in str(p.get("lora") or "").lower() and str(p.get("palette") or "none") == "none" and not art:
+    if not klein and "ega" in str(p.get("lora") or "").lower() and str(p.get("palette") or "none") == "none" and not art:
         warn("an EGA LoRA without the EGA palette lock — colors will drift off the real 16", setf("palette → EGA", "palette", "EGA"))
     # 5. canvas vs kind
     if kind == "scene background" and w and max(w, h) <= 128:
@@ -437,7 +455,7 @@ def prompt_warnings(p, pm):
     steps = float(p.get("steps") or 0)
     if steps > 50:
         warn(f"{int(steps)} steps — euler has converged by ~25–30; this just costs time", setf("steps → 30", "steps", 30))
-    cfg = float(p.get("cfg") or 0)
+    cfg = 0 if klein else float(p.get("cfg") or 0)
     if p.get("fast") and cfg > 2.5:
         warn(f"CFG {cfg:g} with --fast (LCM) — LCM breaks above ~2.5", setf("CFG → default", "cfg", ""))
     elif cfg > 10:
@@ -592,9 +610,10 @@ def load_adv_lists():
 
 
 # What each pixelmon feature needs on a render server: (feature, ComfyUI node, its model input, pixelmon flag whose
-# default names the file). A None field only checks that the node (a custom node pack) is installed.
+# default names the file, or the file itself). A None field only checks that the node (a custom node pack) is installed.
 NEEDS = [("render", "CheckpointLoaderSimple", "ckpt_name", "--base"),
-         ("pixel LoRA", "LoraLoader", "lora_name", "--lora"),
+         ("pixel LoRA", "LoraLoader", "lora_name", "pixel-art-xl.safetensors"),
+         ("FLUX.2 klein engine", "UNETLoader", "unet_name", "flux-2-klein-4b-fp8.safetensors"),
          ("palette", "PixelArtPalette", None, None),
          ("fast (LCM)", "LoraLoader", "lora_name", "--lcm-lora"),
          ("LAB / edit", "ControlNetLoader", "control_net_name", "--control-model"),
@@ -626,7 +645,7 @@ def server_models(name):
         return None
     spec, out = cli_spec(), []
     for feat, node, field, flag in NEEDS:
-        want = str((spec.get(flag) or {}).get("default") or "") if flag else ""
+        want = "" if not flag else str((spec.get(flag) or {}).get("default") or "") if flag.startswith("--") else flag
         if node not in info:
             out.append({"feature": feat, "ok": False, "need": want or node, "why": f"node {node} isn't installed"})
             continue
@@ -739,7 +758,7 @@ def adv_argv(adv, art, has_control, has_mask, mask_mode="fill", rough=False):
             raise ValueError("advanced: sampling size must be N or WxH")
         out += ["--size", str(sz).lower()]
     if not art:
-        v = choice("smooth", ["mode", "median", "none"])
+        v = choice("smooth", ["mode", "median", "none", "cells"])
         if v:
             out += ["--smooth", v]
         v = choice("filter", ["nearest", "box"])
@@ -1204,6 +1223,17 @@ def build_argv(p, steer_dir=None, steer_count=0, init=None, control=None, mask=N
         raise ValueError("prompt is empty")
     argv = [PIXELMON, prompt, "--server", servers_for(p), "--no-open", "--show-prompt"]
     art = bool(p.get("art"))
+    engine = str(p.get("engine") or "sdxl")
+    if engine not in ("sdxl", "klein"):
+        raise ValueError(f"unknown engine {engine!r}")
+    klein = is_klein(p) and not (init or control or mask or turn)
+    if klein:
+        bad = [n for n, on in (("steering", steer_dir and steer_count), ("depth lock", depth), ("seamless tile", p.get("tile")),
+                               ("fast", p.get("fast")), ("texture mode", (p.get("adv") or {}).get("surface")),
+                               ("animation", (p.get("adv") or {}).get("animate"))) if on]
+        if bad:
+            raise ValueError(f"FLUX.2 klein can't use {', '.join(bad)}: turn it off, or set Engine to SDXL")
+        argv += ["--engine", "klein"]
     if art:
         argv.append("--art")
     elif p.get("raw") and not (mask and init) and not p.get("post_sweep"):   # inpaint / sweeps are pixel-art only
@@ -1211,7 +1241,7 @@ def build_argv(p, steer_dir=None, steer_count=0, init=None, control=None, mask=N
     tile = str(p.get("tile") or "")
     if tile in ("both", "x", "y"):
         argv += ["--tile"] + ([] if tile == "both" else [tile])
-    lora = str(p.get("lora") or "")
+    lora = "" if klein else str(p.get("lora") or "")       # the form's LoRAs are SDXL ones; klein brings its own
     if lora == "(none)":
         argv.append("--no-lora")
     elif lora:
@@ -1221,8 +1251,8 @@ def build_argv(p, steer_dir=None, steer_count=0, init=None, control=None, mask=N
             argv += ["--lora-strength", f"{s:g}"]
     exact = bool(p.get("exact"))
     if exact:              # the edited full prompt: sent word for word (an empty negative stays empty)
-        argv += ["--exact-prompt", "--negative", str(p.get("negative") or "")]
-    elif p.get("negative"):
+        argv += ["--exact-prompt"] + ([] if klein else ["--negative", str(p.get("negative") or "")])
+    elif p.get("negative") and not klein:
         argv += ["--negative", str(p["negative"])]
     styles = [] if exact else [s for s in (p.get("styles") or []) if re.fullmatch(r"[\w-]+", s)]
     if styles:
@@ -1336,7 +1366,7 @@ def build_argv(p, steer_dir=None, steer_count=0, init=None, control=None, mask=N
     if p.get("fast"):
         argv.append("--fast")
     for key, flag, typ, lo, hi in (("steps", "--steps", int, 1, 150), ("cfg", "--cfg", float, 0.0, 30.0)):
-        v = num(key, typ, lo, hi)
+        v = None if klein and key == "cfg" else num(key, typ, lo, hi)
         if v is not None:
             argv += [flag, f"{v:g}" if typ is float else str(v)]
     if steer_dir and steer_count:
@@ -1377,12 +1407,20 @@ def build_argv(p, steer_dir=None, steer_count=0, init=None, control=None, mask=N
         if not (0 <= st <= 2 and 0 < en <= 1):
             raise ValueError("control strength must be 0..2 and end in (0, 1]")
         argv += ["--control", control, "--control-mode", mode, "--control-strength", f"{st:g}", "--control-end", f"{en:g}"]
-    extra = adv_argv(p.get("adv"), art, bool(control), bool(mask and init), str((p.get("inpaint") or {}).get("mode") or "fill"),
+    adv = p.get("adv") if isinstance(p.get("adv"), dict) else {}
+    if klein:                                    # SDXL files and schedules
+        adv = {k: v for k, v in adv.items() if k not in ("scheduler", "base", "lcm_lora", "steer_model", "steer_clip")}
+    extra = adv_argv(adv, art, bool(control), bool(mask and init), str((p.get("inpaint") or {}).get("mode") or "fill"),
                      rough=bool((p.get("inpaint") or {}).get("rough") or (p.get("inpaint") or {}).get("sketch")))
     extra = [x for i, x in enumerate(extra) if not (x == "--control-end" or (i and extra[i - 1] == "--control-end"))]
     if "--custom-hex" in extra and "--palette" in argv:              # custom colors = the Custom palette
         argv[argv.index("--palette") + 1] = "Custom"
     argv += extra
+    colors = num("colors", int, 0, 256)
+    if colors is not None and not art and "--raw" not in argv and argv[argv.index("--palette") + 1] == "none":
+        if colors == 1:
+            raise ValueError("colours must be 2..256, or 0 to keep them all")
+        argv += ["--colors", str(colors)]        # no palette: the picture's own N colours
     seed = num("seed", int, -1, 2**31 - 1, -1)
     if seed is not None and seed >= 0:
         argv += ["--seed", str(seed)]

@@ -10,7 +10,8 @@
 #                                      (they also need --steer, --depth, and Blender on the machine running pixelmon)
 #   ./download-models.sh --juggernaut + Juggernaut XL v9, an optional alternative checkpoint (~6.6 GB)
 #   ./download-models.sh --upscale    + JPEG repair / upscale / pixel-art models (OpenModelDB)   (~410 MB)
-#   ./download-models.sh --all        everything above                                     (~30 GB)
+#   ./download-models.sh --klein      + FLUX.2 klein 4B, the --engine klein: model, LoRA, text encoder, VAE (~10.4 GB)
+#   ./download-models.sh --all        everything above                                     (~40 GB)
 #   ./download-models.sh --list       show what's installed and what's missing, download nothing
 #   ./download-models.sh --openmodeldb ID[,ID…]   any model on https://openmodeldb.info by its ID
 #                                      (the last part of its page's address, e.g. 4x-Nomos2-otf-esrgan),
@@ -24,7 +25,7 @@ set -euo pipefail
 
 COMFY="${COMFYUI_DIR:-$HOME/ComfyUI}"
 M="$COMFY/models"
-WANT_LAB=0 WANT_STEER=0 WANT_DEPTH=0 WANT_3D=0 WANT_JUGG=0 WANT_UPSCALE=0 LIST=0 OMDB=""
+WANT_LAB=0 WANT_STEER=0 WANT_DEPTH=0 WANT_3D=0 WANT_JUGG=0 WANT_UPSCALE=0 WANT_KLEIN=0 LIST=0 OMDB=""
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 want_omdb=0
 for a in "$@"; do
@@ -36,11 +37,12 @@ for a in "$@"; do
         --3d) WANT_3D=1 ;;
         --juggernaut) WANT_JUGG=1 ;;
         --upscale) WANT_UPSCALE=1 ;;
+        --klein) WANT_KLEIN=1 ;;
         --openmodeldb) want_omdb=1 ;;
         --openmodeldb=*) OMDB="${a#*=}" ;;
-        --all) WANT_LAB=1; WANT_STEER=1; WANT_DEPTH=1; WANT_3D=1; WANT_JUGG=1; WANT_UPSCALE=1 ;;
+        --all) WANT_LAB=1; WANT_STEER=1; WANT_DEPTH=1; WANT_3D=1; WANT_JUGG=1; WANT_UPSCALE=1; WANT_KLEIN=1 ;;
         --list) LIST=1 ;;
-        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
         *) echo "unknown option: $a (see --help)"; exit 1 ;;
     esac
 done
@@ -149,6 +151,17 @@ if [ "$WANT_UPSCALE" = 1 ] || [ "$LIST" = 1 ]; then
     get "https://huggingface.co/Kim2091/UltraSharpV2/resolve/main/4x-UltraSharpV2.safetensors" \
         upscale_models 4x-UltraSharpV2.safetensors "140 MB" "4x sharpest for AI art + photos, slower (CC-BY-NC-SA: non-commercial)"
 fi
+if [ "$WANT_KLEIN" = 1 ] || [ "$LIST" = 1 ]; then
+    echo "== FLUX.2 klein (--engine klein; needs a recent ComfyUI)"
+    get "https://huggingface.co/black-forest-labs/FLUX.2-klein-4b-fp8/resolve/main/flux-2-klein-4b-fp8.safetensors" \
+        diffusion_models flux-2-klein-4b-fp8.safetensors "4.1 GB" "FLUX.2 klein 4B, the model itself"
+    get "https://huggingface.co/adirik/pixel-art-lora-flux.2-klein-4B/resolve/main/pixelart_lora.safetensors" \
+        loras pixelart_klein4b.safetensors "370 MB" "its pixel-art LoRA"
+    get "https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors" \
+        text_encoders qwen_3_4b_fp8_mixed.safetensors "5.6 GB" "its text encoder (Qwen3 4B)"
+    get "https://huggingface.co/Comfy-Org/vae-text-encorder-for-flux-klein-4b/resolve/main/split_files/vae/flux2-vae.safetensors" \
+        vae flux2-vae.safetensors "336 MB" "its VAE"
+fi
 if [ -n "$OMDB" ]; then
     command -v python3 >/dev/null || { echo "--openmodeldb needs python3"; exit 1; }
     echo "== OpenModelDB"
@@ -174,7 +187,7 @@ echo "   • CLIPSeg (LAB 'select by words', --animate) — fetched automaticall
 echo "   • Depth Anything V2 (--depth) — fetched by comfyui_controlnet_aux (~1.3 GB) the first time it's used"
 if [ "${#MISSING[@]}" -gt 0 ]; then
     echo; echo "✗ missing: ${MISSING[*]}"
-    if [ "$LIST" = 1 ]; then echo "  fetch a group with --lab / --steer / --depth / --juggernaut / --upscale, or everything with --all"; else exit 1; fi
+    if [ "$LIST" = 1 ]; then echo "  fetch a group with --lab / --steer / --depth / --juggernaut / --upscale / --klein, or everything with --all"; else exit 1; fi
 else
     echo; echo "✅ models ready in $M/"
 fi

@@ -835,10 +835,16 @@ dialog.browse[open] { display: grid; grid-template-rows: auto auto auto minmax(0
         <button type="button" class="btn small" id="diceSubject" title="random prompt for the current Kind / Genre / styles — shift-click to roll AND render">🎲 random</button>
         <select id="history" title="recent prompts"><option value="">🕘 recent prompts…</option></select>
       </div>
+      <label>Engine<i class="help" data-help="engine">i</i></label>
+      <select id="engine"><option value="sdxl">SDXL — every option, LoRA and style</option>
+        <option value="klein">FLUX.2 klein — follows the prompt better, better drawing</option></select>
+      <div class="hint" id="hEngine"></div>
+      <div id="loraBox">
       <label>LoRA<i class="help" data-help="lora">i</i></label>
       <div class="row" style="grid-template-columns: 1fr 90px">
         <select id="lora"></select>
         <input type="number" id="lora_strength" step="0.05" min="0" max="2" title="LoRA strength">
+      </div>
       </div>
       <div id="kindsBox">
         <div class="row3">
@@ -968,6 +974,8 @@ dialog.browse[open] { display: grid; grid-template-rows: auto auto auto minmax(0
       <legend>Palette &amp; dither<i class="help" data-help="palette">i</i></legend>
       <select id="palette"></select>
       <div class="swatches" id="swatches"></div>
+      <div class="pxonly" id="colorsRow" style="display:flex;gap:8px;align-items:center;margin:2px 0 6px"><label style="margin:0">Own colours<i class="help" data-help="colors">i</i></label>
+        <input type="number" id="colors" min="0" max="256" style="width:90px" placeholder="all"></div>
       <div class="pxonly" style="display:flex;gap:8px;align-items:center;margin:2px 0 6px"><label style="margin:0">Color match<i class="help" data-help="colormatch">i</i></label>
         <select id="color_match" style="width:auto"><option value="oklab">oklab (perceptual)</option><option value="redmean">redmean (classic)</option></select></div>
       <div class="artonly"><label>Palette strength <span id="psVal"></span><i class="help" data-help="pstrength">i</i></label>
@@ -1543,7 +1551,7 @@ const store = {
 };
 
 // ---------------- form state ----------------
-const FIELDS = ["subject", "lora", "lora_strength", "kind", "genre", "era", "negative", "outW", "outH",
+const FIELDS = ["subject", "engine", "colors", "lora", "lora_strength", "kind", "genre", "era", "negative", "outW", "outH",
   "snap_pixels", "snap_method", "transparent", "cutout", "cutout_key", "fit_subject", "color_match", "art", "raw", "no_sprite_suffix", "tile", "tile_axes", "palette", "palette_strength", "dither", "dither_amount", "despeckle", "pixel_angles", "angle_grid", "pixel_size", "thin_lines", "seed", "seedLock",
   "n", "name", "steps", "cfg", "fast", "showFull", "exact", "exactPos", "exactNeg", "exactDirty"];
 let activeStyles = new Set();
@@ -1561,24 +1569,28 @@ function writeForm(f) {
 }
 function preset() { return (META && META.presets[$("lora").value]) || null; }
 
+// evolve repaints a picture with SDXL, whatever the engine; LAB sets engine itself
+const kleinOn = f => f.engine === "klein" && !EVO.parent;
 function composedPrompt(f) {
-  const p = preset(), parts = [f.subject.trim()];
-  if (p && p.trigger) parts.push(p.trigger);
-  if (p && p.kinds) for (const k of ["kind", "genre", "era"]) if (f[k]) parts.push(f[k]);
+  const p = preset(), parts = [f.subject.trim()], k = kleinOn(f);
+  if (p && p.trigger && !k) parts.push(p.trigger);
+  if (k || (p && p.kinds)) for (const k of ["kind", "genre", "era"]) if (f[k]) parts.push(f[k]);
   return parts.filter(Boolean).join(", ");
 }
 function params(f = readForm()) {
   const out = f.outW && f.outH ? `${f.outW}x${f.outH}` : "";
   return {
-    prompt: composedPrompt(f), negative: f.negative.trim(), lora: f.lora, lora_strength: f.lora_strength,
+    prompt: composedPrompt(f), negative: f.negative.trim(), lora: kleinOn(f) ? "" : f.lora, lora_strength: f.lora_strength,
     styles: f.styles, out, snap_pixels: f.snap_pixels, snap_method: f.snap_method, fit_subject: f.fit_subject, color_match: f.color_match, transparent: f.transparent, cutout: f.cutout, cutout_key: f.cutout_key, art: f.art, raw: !f.art && f.raw,
     no_sprite_suffix: f.no_sprite_suffix, tile: f.tile ? f.tile_axes || "both" : "",
     palette: f.palette, palette_strength: f.palette_strength, dither: f.dither, dither_amount: f.dither_amount, despeckle: f.despeckle,
     pixel_angles: f.pixel_angles, angle_grid: f.angle_grid, pixel_size: f.pixel_size, thin_lines: f.thin_lines,
     seed: f.seedLock && f.seed !== "" ? f.seed : -1, n: f.n || 1, name: f.name,
-    steps: f.steps, cfg: f.cfg, fast: f.fast,
+    steps: f.steps, cfg: f.cfg, fast: f.fast, engine: f.engine || "sdxl", colors: f.colors,
     ...steerParams(),
     ...depthParams(),
+    // klein has no steering / depth / tiling / LCM: left out (the setup check under the prompt says so)
+    ...(kleinOn(f) ? { steer: undefined, depth: undefined, tile: "", fast: false, cfg: "" } : {}),
     ...evoParams(),
     adv: advParams(),
     ...(RSRV.size ? { servers: [...RSRV] } : {}),      // the chips under RENDER: this render's own server(s)
@@ -1594,12 +1606,14 @@ function cliFor(p) {
     if (!/[$`"\\!]/.test(s)) return `"${s}"`;
     return "'" + s.replace(/'/g, "'\\''") + "'"; };
   const a = ["pixelmon", q(p.prompt), "--server", META ? META.server : "local", "--no-open", "--show-prompt"];
+  const klein = p.engine === "klein" && !p.parent && !p.control && !p.inpaint && !p.lab_init && !p.turnaround;
+  if (klein) a.push("--engine", "klein");
   if (p.art) a.push("--art");
   if (p.raw) a.push("--raw");
   if (p.tile) a.push("--tile", ...(p.tile === "both" ? [] : [p.tile]));
-  if (p.lora === "(none)") a.push("--no-lora"); else if (p.lora) a.push("--lora", q(p.lora), "--lora-strength", p.lora_strength);
-  if (p.exact) a.push("--exact-prompt", "--negative", q(p.negative));
-  else if (p.negative) a.push("--negative", q(p.negative));
+  if (klein) {} else if (p.lora === "(none)") a.push("--no-lora"); else if (p.lora) a.push("--lora", q(p.lora), "--lora-strength", p.lora_strength);
+  if (p.exact) a.push("--exact-prompt", ...(klein ? [] : ["--negative", q(p.negative)]));
+  else if (p.negative && !klein) a.push("--negative", q(p.negative));
   if (p.styles.length) a.push("--style", p.styles.join(","));
   if (p.out) a.push("--out", p.out);
   if (p.art && p.palette && p.palette !== "none" && +p.palette_strength > 0) {
@@ -1639,7 +1653,10 @@ function cliFor(p) {
     if (+d.start !== 0 || +d.end !== 0.65) a.push("--depth-start", d.start, "--depth-end", d.end);
     if (d.raw) a.push("--depth-raw"); else if (d.mask_bg) a.push("--depth-mask-bg");
   }
-  a.push(...advCli(p.adv || {}, p.art, q));
+  const adv = { ...(p.adv || {}) };
+  if (klein) for (const k of ["scheduler", "base", "lcm_lora", "steer_model", "steer_clip"]) delete adv[k];
+  a.push(...advCli(adv, p.art, q));
+  if (!p.art && !p.raw && p.colors !== "" && p.colors != null && p.palette === "none" && !adv.custom_hex) a.push("--colors", p.colors);
   if (+p.seed >= 0) a.push("--seed", p.seed);
   if (+p.n > 1) a.push("-n", p.n);
   if (p.name) a.push("--name", q(p.name));
@@ -1663,7 +1680,13 @@ function refresh() {
   sizeSweepLabel();
   if (DEPTH.ref && $("depthMap")) saveDepth();          // size / mode changes make the depth preview stale
   const f = readForm(), p = preset();
-  $("kindsBox").classList.toggle("hidden", !(p && p.kinds));
+  const klein = kleinOn(f);
+  $("kindsBox").classList.toggle("hidden", !(klein || (p && p.kinds)));
+  $("loraBox").classList.toggle("hidden", klein);
+  $("hEngine").textContent = klein ? "brings its own pixel LoRA; no negative prompt, CFG, steering, depth lock or seamless tiles"
+    : f.engine === "klein" ? "evolving a picture uses SDXL" : "";
+  $("steps").placeholder = klein ? "4" : "25"; $("cfg").disabled = klein;
+  $("colors").placeholder = klein ? "32" : "all"; $("colors").disabled = f.palette && f.palette !== "none";
   $("colorBox").classList.toggle("art", !!f.art);        // art: palette + strength only; the pixel steps dim
   { const ps = +f.palette_strength; $("psVal").textContent = ps.toFixed(2);
     $("hPStrength").textContent = !f.palette || f.palette === "none" ? "pick a palette to tint the painting with its colors"
@@ -1723,7 +1746,7 @@ function exactNote() {
 function queueFullPrompt() {
   clearTimeout(fullTimer);
   fullTimer = setTimeout(async () => {
-    const f = readForm(), p = { ...params({ ...f, exact: false }), form: f };
+    const f = readForm(), p = { ...params({ ...f, exact: false }), form: { ...f, _steer: STEER.use && STEER.sel.length > 0, _depth: !!depthParams().depth } };
     const warns = $("promptWarns");
     if (!p.prompt) { $("fullPrompt").innerHTML = `<div style="color:var(--dim)">write a prompt…</div>`; warns.classList.add("hidden"); return; }
     try {
@@ -2052,6 +2075,12 @@ const WEIGHT_TIP = `<div style="margin-top:7px"><b>Weighting</b> — make a word
     <code>[castle]</code> does <b>not</b> weaken here (that's another program's syntax) — use <code>(castle:0.9)</code>.
     Order matters too: words near the start count a little more.`;
 const HELP = {
+  engine: `<span class="tipk">Engine</span>: the image model. <b>SDXL</b> works with every LoRA, style and option here.
+    <b>FLUX.2 klein</b> is newer: it follows a long prompt (several people, what they do, where things are), draws better and
+    takes 4 steps. Write it as a plain sentence. Set the palette to <b>none</b> to get a palette made for the picture
+    (<b>Own colours</b>). LAB, evolve, 3D, Animate, steering, depth lock and tiles stay on SDXL.`,
+  colors: `<span class="tipk">Own colours</span>: with palette <b>none</b>, the picture is drawn in its own N best colours —
+    16 for a small sprite, 32–64 for a scene. Dither works with it. <b>0</b> keeps every colour. Blank = 32 with klein, all with SDXL.`,
   sampler: `<span class="tipk">Sampler</span>: the denoising algorithm. <b>default</b> = euler (lcm in fast mode).
     dpmpp_2m / dpmpp_2m_sde are sharper, euler_ancestral looser. Keep lcm with fast. Same setting as ⚙ Advanced.`,
   scheduler: `<span class="tipk">Scheduler</span>: how the noise is spread over the steps. <b>default</b> = normal
@@ -2671,8 +2700,8 @@ const ADV_GROUPS = [
       why: "The speed-up LoRA used only when fast is on." },
   ]},
   { title: "Pixel pipeline", note: "The PixelArtPalette node, after the model is done.", fields: [
-    { k: "smooth", label: "Smooth before downscale", type: "select", options: ["mode", "median", "none"], def: "mode", flag: "--smooth",
-      why: "Flattens noise before shrinking. mode = cleanest flat areas; median keeps a little texture; none = raw." },
+    { k: "smooth", label: "Smooth before downscale", type: "select", options: ["mode", "median", "none", "cells"], def: "mode · klein: cells", flag: "--smooth",
+      why: "Flattens noise before shrinking. mode = cleanest flat areas; median keeps a little texture; none = raw; cells = fit the grid to the pixels the model really drew, one colour each." },
     { k: "filter", label: "Downscale filter", type: "select", options: ["nearest", "box"], def: "nearest", flag: "--filter",
       why: "nearest = crisp hard pixels; box = averaged, softer edges." },
     { k: "pixel_grid", label: "Pixel grid (long side)", type: "number", min: 32, max: 1024, step: 8, def: "auto", flag: "--pixel-grid",
@@ -3540,7 +3569,7 @@ function galTags(j) {
   if (p.parent) t.push("evolve");
   if ((j.group || "").startsWith("sweep-") || p.post_sweep) t.push("sweep");
   if (p.steer && p.steer.length) t.push("steered");
-  t.push("lora:" + (p.lora || "default").replace(".safetensors", ""));
+  t.push("lora:" + loraName(p));
   return t;
 }
 const GAL_KINDS = [["pixel", "pixel art"], ["art", "art"], ["raw", "raw"], ["lab", "⚗ LAB / edits"], ["3d", "🧊 3D"], ["set", "🎚 sets"],
@@ -3568,7 +3597,7 @@ function drawGallery() {
       if (GAL.chip !== "all" && !tags.includes(GAL.chip)) continue;
       if (GAL.stars > 0 ? r < GAL.stars : GAL.stars < 0 ? r > 0 : false) continue;
       if (words.length) { const txt = galText(j, o); if (!words.every(w => txt.includes(w))) continue; }
-      cells.push(thumbHtml(j, o, 0, o.label ? esc(o.label) : `${esc((j.params.lora || "").replace(".safetensors", ""))} · s${o.seed ?? "?"}`, { gallery: true }));
+      cells.push(thumbHtml(j, o, 0, o.label ? esc(o.label) : `${esc(loraName(j.params))} · s${o.seed ?? "?"}`, { gallery: true }));
     }
   }
   const loras = Object.keys(counts).filter(k => k.startsWith("lora:")).sort((a, b) => counts[b] - counts[a]).slice(0, 8);
@@ -3630,7 +3659,9 @@ function tickElapsed() {
 // ---------------- tooltips from pixelmon's own --help (S4): every form control names its CLI flag ----------------
 // The help text comes from the add_argument(help=…) calls in pixelmon.py (/api/meta "cli"), so it can't drift
 // from the CLI; it's added under any hand-written title, and the ⓘ HELP popups stay as they are.
-const CLI_FLAGS = { lora: "--lora", lora_strength: "--lora-strength", negative: "--negative", seed: "--seed", n: "--number",
+// what a render was made with, for labels: its LoRA, or the engine that brings its own
+const loraName = p => p.engine === "klein" && !p.lora ? "FLUX.2 klein" : (p.lora || "default").replace(".safetensors", "");
+const CLI_FLAGS = { engine: "--engine", colors: "--colors", lora: "--lora", lora_strength: "--lora-strength", negative: "--negative", seed: "--seed", n: "--number",
   name: "--name", steps: "--steps", cfg: "--cfg", outPreset: "--out", outW: "--out", outH: "--out", snap_pixels: "--snap-pixels",
   snap_method: "--snap-method", transparent: "--transparent", cutout: "--cutout", cutout_key: "--cutout-key", fit_subject: "--fit-subject",
   fast: "--fast", art: "--art", raw: "--raw", no_sprite_suffix: "--no-sprite-suffix", tile: "--tile", tile_axes: "--tile",
@@ -5262,7 +5293,7 @@ function showPeek(el) {
   }
   const p = job.params, bits = [
     ["prompt", (p.form && p.form.subject) || p.prompt],
-    ["LoRA", p.lora === "(none)" ? "none" : `${(p.lora || "default").replace(".safetensors", "")} @ ${p.lora_strength || 1}`],
+    ["LoRA", p.lora === "(none)" ? "none" : p.engine === "klein" ? loraName(p) : `${loraName(p)} @ ${p.lora_strength || 1}`],
     ["styles", (p.styles || []).join(", ") || "—"], ["size", p.out || "default"],
     ["palette / dither", `${p.palette || "none"} / ${!p.dither || p.dither === "none" ? "none" : p.dither + " @ " + p.dither_amount}`],
     ["seed", o.seed ?? "?"]];
@@ -6083,7 +6114,7 @@ async function editApply() {
   const thing = ["change", "add"].includes(E.action) && !/[()]/.test(what) ? `(${what}:1.3)` : what;
   const blend = E.action === "erase" ? what : `${thing}, seamlessly part of the surrounding picture, matching its lighting, colors and style`;
   const avoid = (E.avoid || "").trim();
-  const form = { ...f, subject: blend, styles, kind: "", outW: w, outH: h, n: 1, no_sprite_suffix: true,
+  const form = { ...f, engine: "sdxl", subject: blend, styles, kind: "", outW: w, outH: h, n: 1, no_sprite_suffix: true,
                  negative: [f.negative.trim(), avoid].filter(Boolean).join(", ") };
   const sketch = ["change", "add"].includes(E.action) ? LABS.sketch : null;   // your 🎨 colors are the paint-in
   const rough = sketch ? null : roughFor(E);   // paint it in first: start from a blob of the new thing's color and reshape it
@@ -6754,7 +6785,7 @@ async function labSet(r) { LABS.file = r.file; LABS.size = r.size || [0, 0]; LAB
 function labParams() {
   const f = readForm(), [w, h] = labOut();
   const subject = (LABS.subject || "the subject").trim();
-  const form = { ...f, subject, outW: w, outH: h, n: 1 };
+  const form = { ...f, engine: "sdxl", subject, outW: w, outH: h, n: 1 };
   const base = { ...params(form), form, out: `${w}x${h}`, n: 1,
                  control: { file: LABS.file, mode: LABS.mode, strength: LABS.strength, end: LABS.strength >= 1 ? 0.9 : 0.8 } };
   delete base.parent; delete base.evolve_init; delete base.evolve_steer; delete base.gen;
@@ -7350,7 +7381,7 @@ function openLb(jobId, file, stack) {
   $("lbTitle").textContent = (job.label || `seed ${o.seed ?? "?"}`) + (many ? `   ·   ${lbIdx + 1} / ${lbStack.length}` : "");
   const p = job.params;
   $("lbInfo").innerHTML = [
-    ["prompt", p.prompt], ["LoRA", `${p.lora || "default"} @ ${p.lora_strength || "1"}`], ["styles", (p.styles || []).join(", ") || "—"],
+    ["prompt", p.prompt], ["LoRA", p.engine === "klein" ? loraName(p) : `${p.lora || "default"} @ ${p.lora_strength || "1"}`], ["styles", (p.styles || []).join(", ") || "—"],
     ["size", p.out || "default"], ["palette", p.palette], ["dither", !p.dither || p.dither === "none" ? "none" : `${p.dither} @ ${p.dither_amount}`],
     ["steering", p.steer && p.steer.length ? `${p.steer.length} refs @ ${p.steer_strength} · ${p.steer_weight_type}`
       + (p.steer_start > 0 || p.steer_end < 1 ? ` · steps ${p.steer_start}→${p.steer_end}` : "") : "—"],
@@ -7474,7 +7505,7 @@ async function init() {
 
   const saved = store.get("form", null);
   if (saved && !store.get("defaults.v2", false)) { saved.showFull = true; store.set("defaults.v2", true); }   // new default, once
-  FORM_DEFAULTS = { subject: "", lora: ordered[0], lora_strength: 0.8, kind: "scene background", genre: "",
+  FORM_DEFAULTS = { subject: "", engine: "sdxl", colors: "", lora: ordered[0], lora_strength: 0.8, kind: "scene background", genre: "",
     era: "1980s DOS game", negative: META.default_negative, outW: 320, outH: 200, snap_pixels: false, snap_method: "unfake", transparent: false, cutout: false, cutout_key: false, fit_subject: false, color_match: "oklab",
     art: false, raw: false, no_sprite_suffix: false, tile: false, tile_axes: "both", palette: "EGA", palette_strength: 0.6, dither: "none", dither_amount: 0.5, despeckle: 2, pixel_angles: 0, angle_grid: "pixel", pixel_size: "", thin_lines: "0", seed: "",
     seedLock: false, n: 1, name: "", steps: "", cfg: "", fast: false, showFull: true, exact: false, exactPos: "", exactNeg: "", exactDirty: false, styles: [] };
@@ -7496,6 +7527,11 @@ async function init() {
 
   $("form").addEventListener("input", e => { if (e.target.id === "outW" || e.target.id === "outH") syncOutPreset(); refresh(); });
   $("lora").addEventListener("change", () => { applyPreset(); refresh(); });
+  $("engine").addEventListener("change", () => {      // klein's clean pixels need no despeckle (it eats eyes and glints); SDXL's do
+    const k = $("engine").value === "klein", d = $("despeckle").value;
+    if (k && d === "2") $("despeckle").value = 0; else if (!k && d === "0") $("despeckle").value = 2;
+    refresh();
+  });
   $("showFull").addEventListener("change", () => { lastJobsJSON = ""; poll(); });
   $("exact").addEventListener("change", () => { if ($("exact").checked && !$("exactDirty").checked) fillExact(GEN_FULL); refresh(); });
   for (const id of ["exactPos", "exactNeg"]) $(id).addEventListener("input", () => { $("exactDirty").checked = true; exactNote(); });
