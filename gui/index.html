@@ -650,6 +650,7 @@ fieldset.closed { padding-bottom: 2px; }
 .lb-frame:disabled{opacity:.45;cursor:not-allowed}
 .lb-frame:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .lb-strip-go{display:flex;gap:6px}
+#lbThings{width:100%;box-sizing:border-box;margin:8px 0 0}
 .lb-strip-say{font-size:12px;color:var(--dim);margin-top:6px}
 .anim-from img{height:64px;max-width:120px;object-fit:contain;image-rendering:pixelated}
 /* ---- lightbox ---- */
@@ -1517,6 +1518,17 @@ dialog.browse[open] { display: grid; grid-template-rows: auto auto auto minmax(0
       <div class="lb-strip-go"><button class="btn" id="lbRedo" title="paint the picked frames again with a new seed: the strip, its GIFs and the mirrored direction are updated in place">↻ repaint frame</button>
         <button class="btn" id="lbUndo" title="back to the strip before the last repaint (again: forward)">↶ undo</button></div>
       <div class="lb-strip-say" id="lbStripSay" aria-live="polite"></div></div>
+    <div class="lb-3d" id="lbLayers"><b>🧅 Layers</b>
+      <input type="text" id="lbThings" placeholder="the knight, the stone gate, the trees" aria-label="what to lift off, the nearest first" autocomplete="off">
+      <div class="lb-strip-say">What to lift off, the nearest first. Blank = the main figure. klein paints what was behind.</div>
+      <div class="lb-strip-go"><button class="btn" id="lbSplit" style="white-space:nowrap;flex:1 0 auto" title="every named thing becomes a layer: see-through PNGs, a layered file and a parallax GIF. This picture stays">🧅 split into layers</button>
+        <select id="lbLayerFmt" aria-label="layered file" style="width:auto;flex:0 1 110px;min-width:0"><option value="draw" title="DRAW">.draw</option><option value="psd" title="Photoshop">.psd</option><option value="ora" title="Krita, GIMP">.ora</option><option value="xcf" title="GIMP">.xcf</option></select></div>
+      <span id="lbLayered"></span><div class="err" id="lbLayersErr"></div></div>
+    <div class="lb-3d" id="lbDepth"><b>🗺 Maps from depth</b>
+      <div class="lb-strip-say">Height, normal, roughness and AO for lighting it in a game, plus a GIF of a lamp going round it.</div>
+      <div class="lb-strip-go"><button class="btn" id="lbDepthGo" style="white-space:nowrap;flex:1 0 auto" title="Depth Anything V2 finds the shapes, the picture's pixels add the small relief. This picture stays">🗺 make maps</button>
+        <label style="flex:0 1 auto">bumps <input type="number" id="lbDepthStr" min="0.5" max="8" step="0.5" value="4" style="width:58px"></label></div>
+      <div class="err" id="lbDepthErr"></div></div>
     <div class="lb-3d" id="lbUp"><b>🔍 Upscale</b><span class="up-ctl" data-up-where="lb"></span>
       <button class="btn" id="lbUpGo" title="repair JPEG damage and / or enlarge this picture with an upscale model on the render server — a new picture, this one stays">🔍 upscale</button>
       <i class="help" data-help="upscale">i</i></div>
@@ -2488,6 +2500,14 @@ function modelLinks(j) {
     ${tx ? `<button class="btn small" data-open-model="${esc(m.replace(/\.glb$/i, "_texture.png"))}" data-dir="${esc(j.dir)}" data-app="draw"
       title="paint the model's texture in DRAW; save it under the same name, then 👁 Kaleidotron or open shows your paint on the model (the .glb keeps the texture as it was made)">🖌 texture</button>` : ""}
     <button class="btn small" data-t3-model="${esc(m)}" data-t3-mjob="${j.id}" title="rotation sprites from this model, steered by the picture it was made from (angles / camera / low-poly as set in the 🧊 3D row)">🧊 turnaround</button></span>`;
+  }).join("");
+}
+// 🧅 the layered files a "split into layers" job made
+function layeredLinks(j) {
+  return (j.layered || []).map(f => {
+    const ext = f.split(".").pop();
+    return `<span class="t3-model"><a class="btn small" href="/files/${encodeURIComponent(j.dir).replace(/%2F/g, "/")}/${encodeURIComponent(f)}" download title="download ${esc(f)}">🧅 layers .${esc(ext)}</a>
+    <button class="btn small" data-open-model="${esc(f)}" data-dir="${esc(j.dir)}" data-app="${ext === "draw" ? "draw" : "os"}" title="open it with all its layers">${ext === "draw" ? "✎ Open in DRAW" : "open"}</button></span>`;
   }).join("");
 }
 const T3 = Object.assign({ angles: 8, elev: 0, lowpoly: 0, texture: "", shape: "", shapeCustom: "" }, store.get("t3", {}));
@@ -7364,7 +7384,7 @@ function jobCard(jobs) {
     </div>${bar}
     <div class="cmd">${esc(j.command)}${group ? `  (sweep: ${esc(jobs.map(x => x.label).join(" | "))})` : ""}
       <button class="btn small copy" data-copy-job="${j.id}" title="copy this command">Copy</button>
-      ${modelLinks(j)}
+      ${modelLinks(j)}${layeredLinks(j)}
       ${j.depth_map ? `<a class="btn small" href="/files/${encodeURIComponent(j.dir).replace(/%2F/g, "/")}/${j.depth_map.split("/").map(encodeURIComponent).join("/")}" target="_blank" title="the depth map the sampler got">🗺 depth map</a>` : ""}</div>
     ${$("showFull").checked && j.full_prompt && j.full_prompt.positive ? `<div class="full">${fullHtml(j.full_prompt)}</div>` : ""}
     ${errHtml}${log}<div class="thumbs">${thumbs}${pending}</div></div>`;
@@ -7474,6 +7494,10 @@ function openLb(jobId, file, stack) {
   const job = JOBS[jobId] || GALLERY.find(j => j.id === jobId); if (!job) return;
   const o = job.outputs.find(x => x.file === file); if (!o) return; lbItem = { job, o };
   $("lb3dModels").innerHTML = modelLinks(job);
+  $("lbLayered").innerHTML = layeredLinks(job);
+  $("lbLayers").classList.toggle("hidden", !/\.png$/i.test(o.file) || !!job.params.sprite || !!job.params.art);
+  $("lbDepth").classList.toggle("hidden", !/\.png$/i.test(o.file) || !!job.params.sprite || !!job.params.depthmaps);
+  $("lbLayersErr").textContent = $("lbDepthErr").textContent = "";
   $("lbMesh").classList.toggle("hidden", !!(job.models && job.models.length));
   lbStack = stack && stack.length ? stack : [{ job: jobId, file }];
   lbIdx = Math.max(0, lbStack.findIndex(x => x.job === jobId && x.file === file));
@@ -7551,6 +7575,26 @@ $("lbStrip").onclick = e => {
   const b = e.target.closest("[data-frame]"); if (!b || LBF.busy) return;
   const n = +b.dataset.frame; LBF.sel.has(n) ? LBF.sel.delete(n) : LBF.sel.add(n); LBF.said = "";
   lbStripDraw(); const again = $("lbStrip").querySelector(`[data-frame="${n}"]`); if (again) again.focus();
+};
+$("lbLayerFmt").value = store.get("layerFmt", "draw");
+$("lbLayerFmt").onchange = () => store.set("layerFmt", $("lbLayerFmt").value);
+$("lbThings").onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") $("lbSplit").click(); else if (e.key === "Escape") $("lbThings").blur(); };
+$("lbSplit").onclick = async () => {
+  if (!lbItem) return;
+  const { job, o } = lbItem, things = $("lbThings").value.trim();
+  const p = { prompt: job.params.prompt || "", engine: "klein", lora: "", palette: "none", seed: -1, n: 1, form: job.params.form,
+    layers: { src: { dir: job.dir, file: o.file }, things, formats: [$("lbLayerFmt").value] },
+    label: `🧅 layers · ${things || "the main figure"}`, ...(RSRV.size ? { servers: [...RSRV] } : {}) };
+  try { await api("/api/render", p); $("lbThings").value = ""; closeLb(); switchTab("queue"); poll(); } catch (e) { $("lbLayersErr").textContent = e.message || e; }
+};
+$("lbDepthStr").onkeydown = e => e.stopPropagation();
+$("lbDepthGo").onclick = async () => {
+  if (!lbItem) return;
+  const { job, o } = lbItem;
+  const p = { prompt: job.params.prompt || "", palette: "none", seed: -1, n: 1, form: job.params.form,
+    depthmaps: { src: { dir: job.dir, file: o.file }, strength: $("lbDepthStr").value }, label: `🗺 maps · ${job.label || o.file}`,
+    ...(RSRV.size ? { servers: [...RSRV] } : {}) };
+  try { await api("/api/render", p); closeLb(); switchTab("queue"); poll(); } catch (e) { $("lbDepthErr").textContent = e.message || e; }
 };
 $("lbRedo").onclick = () => lbRedo(false);
 $("lbUndo").onclick = () => lbRedo(true);

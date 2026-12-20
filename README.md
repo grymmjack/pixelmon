@@ -30,6 +30,10 @@ pixelmon "a knight" --palette PICO-8 --size 32 --transparent
   better, 4 steps; each picture in a palette made for it (`--colors`). See [Engines](#engines--sdxl-or-flux2-klein---engine).
 - **Game portraits that move** (`--portrait wasteland --animate blink,smoke`): the small EGA / VGA portraits of old
   role-playing games. Or make a picture you have blink, talk and smoke (`--animate-from`).
+- **Layers** (`--layers "the knight, the gate"`): lifts things off a picture and paints what was behind, saved as a
+  layered DRAW / Photoshop / Krita / GIMP file plus a parallax GIF.
+- **Maps from depth** (`--maps-from scene.png --maps-depth`): height, normal, roughness and AO for lighting a
+  scene, a face or a sprite in a game, with a GIF of a lamp going round it.
 - **56 bundled palettes** (PICO-8, NES, ENDESGA-32, DawnBringer, EGA, C64, Game Boy…), a custom hex
   palette, or **an old sprite's own colours** (`--palette-from`). Perceptual (OKLab) colour matching.
 - **13 dithers** (Bayer 2–16, clustered, Floyd-Steinberg, Jarvis, Stucki, Atkinson, Sierra…) with an
@@ -541,6 +545,31 @@ nothing else flickers, and each gesture runs on its own clock: a blink now and t
 - **Look it over:** pale skin often turns plain white in EGA (say "tanned"), and klein sometimes ignores a change; it
   tries three times, then leaves that picture out and says so.
 
+### Layers (`--layers`)
+
+A picture split into layers, ready for DRAW, parallax scrolling, or a game where somebody walks behind the gate.
+
+```bash
+pixelmon "a red dragon on a rock above a village, green hills, clouds" --out 320x180 \
+         --layers "the dragon, the rock, the village, the hills, the clouds"
+pixelmon --layers-from scene.png --layers "the detective, the street lamp, the cars"     # a picture you have
+pixelmon --layers-from raider.png                                                        # just the main figure
+```
+
+Name the things from the nearest to the furthest. FLUX.2 klein paints the picture again without the first one; what
+disappeared becomes its layer, and klein's idea of what was behind it goes on to the next step. Everything else keeps
+the picture's own pixels, so the layers on top of each other are the picture again, exactly. About 15 s per thing.
+
+- **Saved:** `NAME.png`, every layer as a see-through PNG (`NAME_0-background.png`, `NAME_1-…`), `NAME.draw` with all
+  of them, and `NAME_parallax.gif`. `--layers-format draw,psd,ora,xcf` for Photoshop, Krita and GIMP.
+- **Limits:** pixel art up to 640 px, up to 8 things. Things count as one layer when you name them together ("the cars").
+- **Look it over:** shadows and glows go with the thing that cast them. Dark things in front of dark things, and things
+  that fill the picture (a forest), are the hardest; when nothing (or everything) disappears after three tries, that
+  layer is left out and it says so. Wording helps: name it as it looks, and list what's really in front first (the
+  cauldron before the witch behind it).
+
+In the GUI: click a picture, then **🧅 Layers**.
+
 ### EGA / Wasteland portrait look (SDXL)
 
 The vibrant 16-color **EGA / Wasteland** aesthetic — bold black outlines,
@@ -900,6 +929,13 @@ pixelmon --maps-from crate.png --tile                                           
 - `--maps` writes `_height`, `_normal` (OpenGL, +y up), `_rough` and `_ao` beside each picture; with
   `--tile` they wrap too. `--maps-strength` (normal steepness), `--maps-detail` (broad shapes vs. grain),
   `--maps-invert` (light seams).
+- **Scenes, faces, sprites:** add `--maps-depth`. Plain maps read the height off the brightness, which suits a wall but
+  only embosses a face. With it the shapes come from the picture's real depth (Depth Anything V2 on the render server,
+  about 5 s) and only the small relief from its pixels. Works on pixel art at its own size; see-through parts stay flat.
+  Also saves `NAME_lamp.gif`. In the GUI: click a picture, then **🗺 Maps from depth**.
+  ```bash
+  pixelmon --maps-from scene.png raider.png --maps-depth
+  ```
 - Non-square art (and `--tile` strips) is painted at about one megapixel in its own shape and resized —
   a 1024×256 strip is painted at 2048×512. (It used to be painted at 1024×256, far under SDXL's size,
   which made burnt, blobby textures.) A tiling picture is resized with its edges wrapped, so the seam
@@ -1167,7 +1203,7 @@ local copy at `/docs/3d-guide.html`).
     "The form's settings (SDXL)" is the older way, one gesture with the form's LoRA.
 
   In the picture viewer, **🎞 Make it move** brings any picture here, and **🎞 Frames** (on a klein strip or its GIF)
-  repaints the frames you pick, with undo.
+  repaints the frames you pick, with undo. **🧅 Layers** there splits a picture into layers for DRAW.
 
   **Fine tuning** holds frames, speed, character height, backdrop, colour lock and pose strength.
   Characters are painted by the form's Engine (FLUX.2 klein is better and twice as fast). Character and effect jobs
@@ -1486,6 +1522,7 @@ pixelmon/
 ├── animate.py                 experimental --animate engine (region inpaint + CLIPSeg auto-mask → GIF)
 ├── sprites.py                 --moves / --effect: sprite animation (SDXL: per-frame inpaint; klein: pose + character pictures; strips + GIFs)
 ├── portrait.py                --portrait / --animate with klein: game portraits, still and moving
+├── layers.py                  --layers: a picture taken apart into layers with klein
 ├── poses.py                   the 3D stick figure: moves, directions, OpenPose drawing
 ├── textures.py                --surface / --flatten / --maps: seam-safe resize, even light, material maps
 ├── sheet.py                   --sheet: contact sheets

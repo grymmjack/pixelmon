@@ -273,6 +273,11 @@ def print_help():
         opt("--animate-from PIC", "move a picture you have: only what moves is repainted"),
         opt("--anim-fps/--anim-hold N", "pictures a second in a gesture / seconds it rests", "per gesture"),
         "",
+        f"{c['b']}{c['cyan']}LAYERS{c['rst']}  {c['dim']}(FLUX.2 klein: things lifted off a picture one by one, what was behind painted in){c['rst']}",
+        opt("--layers THINGS", '"the knight, the stone gate, the trees": nearest first; nothing named = the main figure'),
+        opt("--layers-from PIC", "split a picture you have (pixel art up to 640 px)"),
+        opt("--layers-format L", "draw, psd, ora, xcf (a comma list)", "draw"),
+        "",
         f"{c['b']}{c['cyan']}ANIMATION WITH SDXL{c['rst']}  {c['dim']}(EXPERIMENTAL — one gesture → GIF; "
         f"best for glow/light. --portrait draws small motion far better){c['rst']}",
         opt("--animate GESTURE", "preset (blink/talk/glow/smoke/breathe) or free text"),
@@ -306,6 +311,7 @@ def print_help():
         opt("--flatten F", "--art: even out the lighting, 0..1", "0.6 surface / 0"),
         opt("--maps", "--art: also save _height, _normal (OpenGL), _rough, _ao beside each picture"),
         opt("--maps-from IMG…", "make --maps for pictures you have (no render; --tile if they repeat)"),
+        opt("--maps-depth", "scenes, faces, sprites: shapes from real depth (Depth Anything V2) + a _lamp.gif"),
         opt("--maps-strength F", "normal map steepness: x 7.5 degrees", "4"),
         opt("--maps-detail F", "0 broad shapes .. 1 fine detail", "0.5"),
         opt("--maps-invert", "dark is high (light seams / cracks)"),
@@ -1318,6 +1324,54 @@ def stamp_recipe(path, a, seed, subject, server):
         pass
 
 
+def picture_depth(im, what="--maps-depth"):
+    """A picture's depth (Depth Anything V2 on a render server) at its own size, L, light = near. Pixel art is
+    enlarged with crisp pixels first: the model reads it far better that way."""
+    import tempfile
+    from PIL import Image
+    srv = next((s for s in (POOL or [SERVER]) if server_up(s)), SERVER)
+    back = Image.new("RGBA", im.size, (128, 128, 128, 255))
+    back.alpha_composite(im.convert("RGBA"))
+    k = max(1, 1024 // max(im.size))
+    big = back.convert("RGB").resize((im.width * k, im.height * k), Image.NEAREST)
+    with tempfile.TemporaryDirectory() as tmp:
+        f = os.path.join(tmp, "picture.png")
+        big.save(f)
+        g = {"1": {"class_type": "LoadImage", "inputs": {"image": _upload_image(f, srv, what)}},
+             "2": {"class_type": "DepthAnythingV2Preprocessor",
+                   "inputs": {"image": ["1", 0], "ckpt_name": "depth_anything_v2_vitl.pth",
+                              "resolution": max(256, min(1024, min(big.size) // 64 * 64))}},
+             "3": {"class_type": "SaveImage", "inputs": {"filename_prefix": "pixelmon/depth/maps", "images": ["2", 0]}}}
+        outs = wait(submit(g, srv), srv, resubmit=lambda fresh: submit(fresh_copy(g) if fresh else g, srv))
+        got = fetch_image(next(i for node in outs.values() for i in node.get("images", [])), tmp, srv)
+        with Image.open(got) as d:
+            return d.convert("L").resize(im.size, Image.BOX if d.width >= im.width else Image.BICUBIC)
+
+
+def save_maps(a, im, stem, tile):
+    """--maps / --maps-from: the four maps beside a picture; with --maps-depth from its real depth, plus a GIF of
+    a lamp going round it. Returns the files."""
+    import textures
+    if a.maps_depth:
+        maps = textures.depth_maps(im, picture_depth(im), a.maps_strength, a.maps_detail, a.maps_invert)
+    else:
+        maps = textures.make_maps(im, tile, a.maps_strength, a.maps_detail, a.maps_invert)
+    files = []
+    for k, m in maps.items():
+        m.save(f"{stem}_{k}.png")
+        files.append(f"{stem}_{k}.png")
+    if a.maps_depth:
+        import portrait
+        from PIL import Image
+        small, sm = im, maps
+        if max(im.size) > 640:
+            size = tuple(max(1, round(v * 640 / max(im.size))) for v in im.size)
+            small, sm = im.resize(size, Image.LANCZOS), {k: m.resize(size, Image.BOX) for k, m in maps.items()}
+        portrait.save_gif(textures.lamp_frames(small, sm), [80] * 24, f"{stem}_lamp.gif", max(1, 640 // max(small.size)))
+        files.append(f"{stem}_lamp.gif")
+    return files
+
+
 def texture_finish(a, sprite, files):
     """--art textures: a tiling render resized to --out without breaking its seam, --flatten's even light, the
     3x3 seam check (art mode makes it here, after those), --maps' height / normal / roughness / AO pictures."""
@@ -1347,9 +1401,7 @@ def texture_finish(a, sprite, files):
             files.append(prev)
     if want_maps:
         stem = (sprite[:-4] if sprite.endswith(".png") else sprite).rstrip("_")
-        for k, m in textures.make_maps(im, a.tile, a.maps_strength, a.maps_detail, a.maps_invert).items():
-            m.save(f"{stem}_{k}.png")
-            files.append(f"{stem}_{k}.png")
+        files += save_maps(a, im, stem, a.tile)
         print(f"      🧱 maps  ->  {os.path.basename(stem)}_height / _normal / _rough / _ao .png")
 
 
@@ -2348,6 +2400,9 @@ def main():
                         "up), _rough, _ao .png (they tile when the picture does)")
     p.add_argument("--maps-from", dest="maps_from", nargs="+", default=None, metavar="IMG",
                    help="make --maps for pictures you already have (no render; add --tile if they repeat)")
+    p.add_argument("--maps-depth", dest="maps_depth", action="store_true",
+                   help="maps for pictures of things (scenes, faces, sprites), from their real depth (Depth Anything "
+                        "V2 on the render server); also saves NAME_lamp.gif, a lamp going round the picture")
     p.add_argument("--maps-strength", dest="maps_strength", type=float, default=4.0, metavar="F",
                    help="how steep the normal map's bumps are. default 4")
     p.add_argument("--maps-detail", dest="maps_detail", type=float, default=0.5, metavar="F",
@@ -2386,6 +2441,14 @@ def main():
                    help="a role-playing game's character PORTRAIT with FLUX.2 klein, in the look of: wasteland (96x84, EGA), "
                         "bardstale (112x88, EGA, glowing colours), goldbox (88x88, EGA, clean), vga (96x96, its own 32 "
                         "colours), plain (--size, your palette). add --animate blink,smoke to make it move")
+    p.add_argument("--layers", nargs="?", const="", default=None, metavar="THINGS",
+                   help='a picture in LAYERS, with FLUX.2 klein: name what to lift off, the nearest first ("the knight, the '
+                        'stone gate, the trees"); klein paints what was behind. nothing named = the main figure. saves every '
+                        "layer, a DRAW file with all of them, and a parallax GIF")
+    p.add_argument("--layers-from", dest="layers_from", default=None, metavar="PICTURE",
+                   help="--layers for a picture you have (pixel art up to 640 px) instead of a new one")
+    p.add_argument("--layers-format", dest="layers_format", default="draw", metavar="LIST",
+                   help="the layered file(s): draw, psd, ora (Krita, GIMP), xcf; a comma list. default draw")
     p.add_argument("--redo", default=None, metavar="STRIP.png:N[,N]",
                    help="paint single frames of a --moves --engine klein strip again with a new seed (numbers from 1): "
                         "the rest, the palette, the GIFs and the mirrored direction follow. STRIP.png:undo takes it back")
@@ -2495,12 +2558,12 @@ def main():
         if not (a.pixel_art or a.repair or a.upscale_model):
             a.repair = "1x-DeJPG-realplksr-otf.safetensors"
     nothing_to_make = not (a.prompt or a.batch or a.batch_file or a.mesh or a.turnaround or a.upscale or a.maps_from
-                           or a.effect or a.animate_from or a.redo)
+                           or a.effect or a.animate_from or a.redo or a.layers_from)
     if a.wrapper_local_url:
         # bin/pixelmon asks which ComfyUI on this machine (if any) this command renders on, and starts the
         # default one when it's down. Help, listings and dry runs need none; neither does a remote target.
         if not (a.show_help or a.list_palettes or a.list_styles or a.list_servers or a.dry_run or a.print_graph
-                or a.maps_from or (a.redo or "").endswith(":undo") or (nothing_to_make and not a.list_upscalers)):
+                or (a.maps_from and not a.maps_depth) or (a.redo or "").endswith(":undo") or (nothing_to_make and not a.list_upscalers)):
             for srv in (POOL or [SERVER]):
                 if is_local(srv):
                     print(srv)
@@ -2530,7 +2593,27 @@ def main():
         if not os.path.isfile(os.path.expanduser(a.animate_from)):
             p.error(f"--animate-from: no such file: {a.animate_from}")
         a.engine = "klein"
-    a._portrait = is_klein(a) and bool(a.portrait or a.animate)          # portrait.py's, not a sprite's
+    if a.layers_from:
+        if not os.path.isfile(os.path.expanduser(a.layers_from)):
+            p.error(f"--layers-from: no such file: {a.layers_from}")
+        a.layers = a.layers or ""
+    if a.layers is not None:
+        a.engine = "klein"
+        bad = [f for f, on in [("--moves", a.moves), ("--effect", a.effect), ("--portrait", a.portrait), ("--animate", a.animate),
+                               ("--batch", a.batch), ("--batch-file", a.batch_file), ("--post-sweep", a.post_sweep), ("--raw", a.raw),
+                               ("--art", a.art), ("--cutout", a.cutout), ("--transparent", a.transparent), ("--tile", a.tile)] if on]
+        if bad:
+            p.error(f"--layers makes its own pictures: not with {', '.join(bad)}")
+        if not a.prompt and not a.layers_from:
+            p.error('--layers needs a prompt (pixelmon "a knight at a gate" --layers "the knight") or --layers-from PICTURE')
+        import layers
+        a.things = layers.things(a.layers)
+        if len(a.things) > 8:
+            p.error("--layers: up to 8 things")
+        a.layers_formats = [x.strip().lower().lstrip(".") for x in a.layers_format.split(",") if x.strip()]
+        if not a.layers_formats or any(x not in layers.FORMATS for x in a.layers_formats):
+            p.error(f"--layers-format: {', '.join(layers.FORMATS)}")
+    a._portrait = a.layers is None and is_klein(a) and bool(a.portrait or a.animate)          # portrait.py's, not a sprite's
     a.anim_hold_given = a.anim_hold is not None
     a.anim_hold = 1.2 if a.anim_hold is None else a.anim_hold
     if a._portrait:
@@ -2630,9 +2713,12 @@ def main():
             open_file(made[0])
         return
 
-    if a.maps_from:                      # material maps for existing pictures: no render, no server
+    if a.maps_depth and not (a.maps or a.maps_from):
+        p.error("--maps-depth goes with --maps-from PICTURE (or --maps on an --art render)")
+    if a.maps_depth and a.tile:
+        p.error("--maps-depth is for pictures of things; a tiling texture wants plain --maps")
+    if a.maps_from:                      # material maps for existing pictures: no render (--maps-depth asks a server)
         sys.path.insert(0, _SCRIPT_DIR)
-        import textures
         from PIL import Image
         out_dir = os.path.abspath(os.path.expanduser(a.output_to)) if a.output_to else None
         if out_dir and not os.path.isdir(out_dir):
@@ -2649,9 +2735,9 @@ def main():
                 p.error(f"--maps-from: can't read {src}: {e}")
             stem = os.path.join(out_dir or os.path.dirname(os.path.abspath(src)),
                                 os.path.splitext(os.path.basename(src))[0].rstrip("_"))
-            for k, m in textures.make_maps(im, tile, a.maps_strength, a.maps_detail, a.maps_invert).items():
-                m.save(f"{stem}_{k}.png")
-            print(f"   🧱 {os.path.basename(src)}  ->  {stem}_height / _normal / _rough / _ao .png")
+            save_maps(a, im, stem, tile)
+            print(f"   🧱 {os.path.basename(src)}  ->  {stem}_height / _normal / _rough / _ao .png"
+                  + (" + _lamp.gif" if a.maps_depth else ""))
         return
 
     # --surface is an --art render with its own prompt, checkpoint and sampler (each still overridable)
@@ -2672,7 +2758,8 @@ def main():
     if not 0.0 <= a.flatten <= 1.0:
         p.error("--flatten must be 0..1")
     if (a.flatten > 0 or a.maps) and not a.art:
-        p.error("--flatten / --maps work on --art (or --surface) pictures, not pixel art")
+        p.error("--flatten / --maps work on --art (or --surface) pictures; for pixel art make the maps after: "
+                "--maps-from PICTURE --maps-depth")
 
     # Mode-dependent defaults (only when the user didn't override them):
     #   --art  -> full-res illustration: bigger canvas, illustration-tuned negative.
@@ -2919,19 +3006,26 @@ def main():
             open_file(made[0][0].replace(".png", f"_x{a.anim_preview}.gif") if a.anim_preview > 1 else made[0][0])
         return
 
-    if a._portrait:                      # a game portrait, still or moving (portrait.py)
-        if max(a.sw, a.sh) > 256:
+    if a._portrait or a.layers is not None:      # a game portrait, still or moving (portrait.py); a picture in layers (layers.py)
+        what = "--portrait" if a._portrait else "--layers"
+        if a._portrait and max(a.sw, a.sh) > 256:
             p.error("--portrait: up to 256 px (--size); the old games' were 88 to 112")
+        if a.layers is not None and max(a.sw, a.sh) > 640:
+            p.error("--layers: pictures up to 640 px (--size / --out)")
         if a.dry_run or a.print_graph or a.list_servers:
-            p.error("--portrait doesn't support --dry-run / --print-graph / --list-servers yet")
+            p.error(f"{what} doesn't support --dry-run / --print-graph / --list-servers yet")
         dest = os.path.abspath(os.path.expanduser(a.output_to)) if a.output_to else os.path.join(OUTPUT, "pixelmon")
         if not os.path.isdir(dest):
             if a.output_to and not a.create_dirs:
                 p.error(f"output dir does not exist: {dest}\n  (add --create-dirs to make it)")
             os.makedirs(dest, exist_ok=True)
+        import layers
         import portrait
         t0 = time.time()
-        made = portrait.run(a, dest, slug, sys.modules[__name__])
+        try:
+            made = (portrait if a._portrait else layers).run(a, dest, slug, sys.modules[__name__])
+        except ValueError as e:
+            p.error(str(e))
         if a.sheet and made:
             sp = save_sheet(a, made, dest, repr(a.prompt or a.animate))
             if sp:

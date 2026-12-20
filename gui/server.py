@@ -1209,6 +1209,47 @@ def portrait_total(p):
     return moving if q.get("src") else (1 + moving) * int(q.get("count") or 1)
 
 
+LAYER_FORMATS = ("draw", "psd", "ora", "xcf")
+
+
+def layers_argv(p, server, src=None):
+    """🧅 split a finished picture into layers with FLUX.2 klein: {things, formats} -> pixelmon --layers-from SRC
+    --layers "the knight, the gate"."""
+    q = p["layers"] if isinstance(p.get("layers"), dict) else {}
+    if not q.get("src"):
+        raise ValueError("layers: no picture")
+    things = [x.strip() for x in re.split(r"[;,]", str(q.get("things") or "")) if x.strip()]
+    if len(things) > 8 or any(len(x) > 80 or x.startswith("-") for x in things):
+        raise ValueError("layers: name up to 8 things, 80 letters each")
+    fmts = [f for f in (q.get("formats") or ["draw"]) if f in LAYER_FORMATS] or ["draw"]
+    argv = [PIXELMON, "--layers-from", src or "<the picture>"] + (["--layers", ", ".join(things)] if things else [])
+    argv += ["--layers-format", ",".join(fmts), "--server", server, "--no-open"]
+    seed = p.get("seed")
+    if seed not in (None, "") and 0 <= int(seed) <= 2**31 - 1:
+        argv += ["--seed", str(int(seed))]
+    return argv
+
+
+def depthmaps_argv(p, server, src=None):
+    """🗺 height / normal / roughness / AO of a finished picture from its real depth, and a lamp going round it."""
+    q = p["depthmaps"] if isinstance(p.get("depthmaps"), dict) else {}
+    if not q.get("src"):
+        raise ValueError("depth maps: no picture")
+    argv = [PIXELMON, "--maps-from", src or "<the picture>", "--maps-depth"]
+    for key, flag, lo, hi in (("strength", "--maps-strength", 0.5, 8), ("detail", "--maps-detail", 0, 1)):
+        if q.get(key) not in (None, ""):
+            v = float(q[key])
+            if not lo <= v <= hi:
+                raise ValueError(f"depth maps: {key} must be {lo:g}..{hi:g}")
+            argv += [flag, f"{v:g}"]
+    return argv + ["--server", server, "--no-open"]
+
+
+def layers_total(p):
+    """The flat picture, the background, a layer per thing, the parallax GIF."""
+    return 3 + max(1, len([x for x in re.split(r"[;,]", str(p["layers"].get("things") or "")) if x.strip()]))
+
+
 def strip_of(path):
     """A klein strip, or one of its GIFs -> (the strip's path, its recipe, the folder with the recipe), or None.
     (sprites.py writes STRIP's .anim/NAME/recipe.json; a direction facing left is a mirror image of another's.)"""
@@ -1354,6 +1395,10 @@ def build_argv(p, steer_dir=None, steer_count=0, init=None, control=None, mask=N
         return sprite_argv(p, servers_for(p))
     if p.get("portrait"):                        # 🙂 a game portrait with klein, still or moving
         return portrait_argv(p, servers_for(p), src)
+    if p.get("layers"):                          # 🧅 a picture in layers
+        return layers_argv(p, servers_for(p), src)
+    if p.get("depthmaps"):                       # 🗺 its maps
+        return depthmaps_argv(p, servers_for(p), src)
     prompt = str(p.get("prompt") or "").strip()
     if not prompt:
         raise ValueError("prompt is empty")
@@ -1637,7 +1682,7 @@ def command_preview(p, jobs):
         turn = jobs.gallery_path(p["turnaround"]["src"])
     if p.get("upscale"):
         return shjoin(["pixelmon"] + build_argv(p, up=jobs.upscale_source(p["upscale"]))[1:])
-    if p.get("portrait"):
+    if p.get("portrait") or p.get("layers") or p.get("depthmaps"):
         return shjoin(["pixelmon"] + build_argv(p, src=jobs.portrait_source(p))[1:])
     steer_dir = None
     if len(srcs) == 1:
@@ -1668,6 +1713,10 @@ def scan_outputs(d, job):
                     if not os.path.basename(f).startswith("input"))   # not the job's copy of its source
     if models:                                   # 🧊 3D models the job made
         job["models"] = models
+    files = sorted(f for f in os.listdir(d) if f.endswith(tuple("." + x for x in LAYER_FORMATS)) and not f.startswith("input")) \
+        if (job.get("params") or {}).get("layers") else []
+    if files:                                    # 🧅 the layered file(s)
+        job["layered"] = files
     dm = sorted(glob.glob(os.path.join(d, "depth", "*_depth.png")))
     if dm:                                       # --depth: the map the sampler actually got
         job["depth_map"] = "depth/" + os.path.basename(dm[-1])
@@ -1885,7 +1934,7 @@ class JobQueue:
                "status": "queued", "log": [], "outputs": [], "full_prompt": {}, "group": group, "label": label,
                "total": combo_count(params.get("post_sweep")) or (
                    (1 if params["turnaround"].get("mode") == "mesh" else int(params["turnaround"].get("angles") or 8))
-                   if turn else sprite_total(params) if params.get("sprite") else portrait_total(params) if params.get("portrait") else int(params.get("n") or 1)), "export": export, "exported": None,
+                   if turn else sprite_total(params) if params.get("sprite") else portrait_total(params) if params.get("portrait") else layers_total(params) if params.get("layers") else 5 if params.get("depthmaps") else int(params.get("n") or 1)), "export": export, "exported": None,
                "created": time.time(), "started": None, "finished": None, "dir": dirname}
         with self.lock:
             self.jobs[jid] = job
@@ -1896,8 +1945,8 @@ class JobQueue:
         return job
 
     def portrait_source(self, p):
-        """The finished picture a portrait job moves ({portrait: {src: {dir, file}}}), or None."""
-        q = p.get("portrait")
+        """The finished picture a portrait job moves or a layers job splits ({portrait: {src: {dir, file}}}), or None."""
+        q = p.get("portrait") or p.get("layers") or p.get("depthmaps")
         return self.gallery_path(q["src"]) if isinstance(q, dict) and isinstance(q.get("src"), dict) else None
 
     def upscale_source(self, u):
@@ -3877,7 +3926,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if not exe:
                         raise ValueError("DRAW isn't set up — add its path in the Setup tab")
                     app, cwd = {"name": "DRAW", "exec": exe, "args": "{}"}, os.path.dirname(os.path.expanduser(exe))
-                    gpl = image_gpl(path) if setup.get("draw_palette", True) else None
+                    gpl = image_gpl(path) if not path.lower().endswith(".draw") and setup.get("draw_palette", True) else None
                     if gpl:                                  # DRAW.run art.png --palette art.gpl
                         app["args"] = "{} --palette " + shlex.quote(gpl)
                         app["name"] = "DRAW (+ its palette)"

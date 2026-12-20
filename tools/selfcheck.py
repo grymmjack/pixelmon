@@ -322,6 +322,14 @@ def main():
           f"{fl[:, 32].mean():.0f} vs {fl[:, -32].mean():.0f}")
     maps = textures.make_maps(tex, "both")
     nm = np.asarray(maps["normal"], np.float32)
+    ball = Image.fromarray((np.clip(1 - np.hypot(*np.mgrid[-1:1:48j, -1:1:48j]) ** 2, 0, 1) * 255).astype(np.uint8))
+    face = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+    face.paste((200, 80, 60, 255), (8, 8, 40, 40))
+    dm = textures.depth_maps(face, ball)
+    dn = np.asarray(dm["normal"], np.int16)
+    check("--maps-depth: a ball's left side faces left, its top up, and the see-through part stays flat",
+          set(dm) == {"height", "normal", "rough", "ao"} and dn[24, 12, 0] < 110 and dn[24, 35, 0] > 145 and dn[12, 24, 1] > 145
+          and tuple(dn[2, 2]) == (128, 128, 255), (dn[24, 12], dn[24, 35], dn[12, 24], dn[2, 2]))
     check("--maps: height / normal / rough / ao, the normal map mostly facing out (blue) and tiling",
           set(maps) == {"height", "normal", "rough", "ao"} and nm[..., 2].mean() > 200
           and np.abs(nm[:, 0] - nm[:, -1]).mean() < 2 * np.abs(nm[:, 1:] - nm[:, :-1]).mean() + 1)
@@ -826,6 +834,39 @@ def main():
     cli("--animate-from", os.path.join(out, "r_s4.png"), "--animate", "blink", "--seed", "9", "--name", "again", "--output-to", out)
     again = np.asarray(Image.open(os.path.join(out, "again_s9_blink_frames.png")).convert("RGB"))
     check("--animate-from: no new portrait, its own pixels kept", len(calls) == 1 and (again[:, :96] == still).all(), len(calls))
+    # --layers: what went away is the layer; stacked again they are the picture
+    import layers
+
+    def fake(a, tmp_, tag, prompt, seed, refs, size):
+        calls.append((tag, seed, len(refs), prompt))
+        w, h = size
+        im, m = Image.new("RGB", size, (60, 120, 200)), Image.new("L", size, 0)
+        if "Remove the house" not in prompt:
+            ImageDraw.Draw(im).rectangle((w * .1, h * .3, w * .6, h * .9), fill=(150, 90, 40))
+        if "Remove" not in prompt:
+            ImageDraw.Draw(im).rectangle((w * .4, h * .5, w * .55, h * .95), fill=(220, 30, 30))
+            ImageDraw.Draw(m).rectangle((w * .4, h * .5, w * .55, h * .95), fill=255)
+        return im, m
+    calls.clear()
+    out = os.path.join(tmp, "layers")
+    said = cli("a knight at a house", "--layers", "the knight, the house", "--layers-format", "draw,ora", "--size", "64x48", "--seed", "3",
+               "--name", "y", "--output-to", out, "--create-dirs")
+    png = lambda n: Image.open(os.path.join(out, n)).convert("RGBA")
+    parts = ["y_s3_0-background.png", "y_s3_1-house.png", "y_s3_2-knight.png"]
+    ok_ = all(os.path.isfile(os.path.join(out, n)) for n in parts)
+    stack = layers.flat([{"img": png(n)} for n in parts]) if ok_ else None
+    check("--layers: a layer per thing, back to front, and together they are the picture to the pixel",
+          ok_ and stack.tobytes() == png("y_s3.png").convert("RGB").tobytes() and len(calls) == 3
+          and "The house and everything else stay" in calls[1][3]
+          and png(parts[1]).getpixel((30, 30))[3] == 255 and png(parts[0]).getpixel((20, 24))[2] > 150, said[-400:])
+    sys.path.insert(0, os.path.join(HERE, "gui"))
+    import layered
+    with open(os.path.join(out, "y_s3.draw"), "rb") as fh:
+        got = layered._read_draw(fh.read())[1]
+    check("--layers: DRAW's file holds them by name", [l.name for l in sorted(got, key=lambda l: l.z)] == ["background", "house", "knight"],
+          [l.name for l in got])
+    check("--layers: short names for DRAW's 16 letters", [layers.layer_name(x) for x in ("the stone gate and wall", "a dragon", layers.MAIN)]
+          == ["stone gate", "dragon", "figure"])
     t = portrait.timeline([portrait.GESTURES["blink"][1], portrait.GESTURES["smoke"][1]])
     shown = {s[1] for s, _ in t}
     check("portraits: gestures share one loop, each on its own clock",

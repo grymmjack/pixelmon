@@ -13,6 +13,7 @@ can see beside them, so the run, the attack and the 8 directions stay one charac
 
 Called by pixelmon.py for --moves / --effect, with pixelmon itself as P (its graph, submit, wait, collect).
 """
+import atexit
 import copy
 import glob
 import json
@@ -605,6 +606,13 @@ def klein_prompt(a, words, view, posed):
             f"standing ready, both feet flat on the ground, hands in front, {end}")
 
 
+def work_dir(prefix):
+    """A folder for a run's full-size paintings (tens of MB), gone when pixelmon ends."""
+    d = tempfile.mkdtemp(prefix=prefix)
+    atexit.register(shutil.rmtree, d, ignore_errors=True)
+    return d
+
+
 def klein_paint(a, tmp, tag, prompt, seed, refs, size):
     """One klein render with its BiRefNet mask: refs are the pictures it looks at. -> (picture, mask)"""
     ja = copy.copy(a)
@@ -870,7 +878,7 @@ def redo(a, strip, which, pixelmon):
     opened = lambda name: Image.open(os.path.join(d, name + ".png"))
     ref = {"px": opened("standing").convert("RGBA"), "sk": opened("standing_pose").convert("RGB")}
     look = opened("look").convert("RGB")
-    tmp = tempfile.mkdtemp(prefix="pixelmon-redo-")
+    tmp = work_dir("pixelmon-redo-")
     done = {}
     for n in which:
         f = r["frames"][n - 1]
@@ -1221,7 +1229,7 @@ def run(a, dest, slug, pixelmon):
     """--moves / --effect: make every sheet, return [(strip path, label)]."""
     global P
     P = pixelmon
-    tmp = tempfile.mkdtemp(prefix="pixelmon-sprites-")
+    tmp = work_dir("pixelmon-sprites-")
     if a.effect:
         return run_effect(a, dest, tmp, slug)
     return (run_characters_klein if P.is_klein(a) else run_characters)(a, dest, tmp, slug)

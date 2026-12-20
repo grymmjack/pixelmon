@@ -165,6 +165,73 @@ def to_img(a):
     return Image.fromarray((np.clip(a, 0, 1) * 255).round().astype(np.uint8), "L")
 
 
+# ---------------------------------------------------------------- maps from real depth (--maps-depth)
+
+def _slope(h, axis):
+    """How fast h rises along an axis, the gentler of the two sides: a step from a near thing to a far one isn't a
+    slope of either, so silhouettes don't turn into ridges."""
+    p = np.pad(h, [(1, 1) if i == axis else (0, 0) for i in (0, 1)], mode="edge")
+    d = np.diff(p, axis=axis)
+    a, b = (d[:, :-1], d[:, 1:]) if axis else (d[:-1], d[1:])
+    return np.where(a * b <= 0, 0, np.where(np.abs(a) < np.abs(b), a, b))
+
+
+def _settle(h, times=6, edge=0.02):
+    """Depth maps come in 256 steps, which show as terraces on gentle slopes: smooth those, keep real edges."""
+    for _ in range(times):
+        p = np.pad(h, 1, mode="edge")
+        near = [p[:-2, 1:-1] - h, p[2:, 1:-1] - h, p[1:-1, :-2] - h, p[1:-1, 2:] - h]
+        h = h + 0.2 * sum(d * np.exp(-(d / edge) ** 2) for d in near)
+    return h
+
+
+def _lean(dx, dy, degrees, most):
+    """Slopes scaled so the steeper ones lean this many degrees, none more than `most`."""
+    g = np.hypot(dx, dy)
+    k = np.tan(np.radians(min(80.0, degrees))) / max(1e-6, float(np.percentile(g, 92)))
+    k = k * np.minimum(1, np.tan(np.radians(most)) / np.maximum(g * k, 1e-6))
+    return dx * k, dy * k
+
+
+def depth_maps(im, depth, strength=4.0, detail=0.5, invert=False):
+    """make_maps for a picture of things (a scene, a face, a sprite) with its depth picture (L, light = near): the
+    shapes come from the depth, the small relief (detail) from the picture. See-through parts stay flat."""
+    rgba = im.convert("RGBA")
+    there = np.asarray(rgba)[..., 3] > 127
+    d = _settle(np.asarray(depth.convert("L"), np.float64) / 255)
+    fine = height_map(rgba.convert("RGB"), None, detail, invert)
+    dx, dy = _lean(_slope(d, 1), _slope(d, 0), strength * 10, 65)
+    fx, fy = _lean(np.gradient(fine, axis=1), np.gradient(fine, axis=0), detail * 36, 35) if detail > 0 else (0, 0)
+    nx, ny, nz = -(dx + fx), dy + fy, np.ones_like(d)
+    n = np.stack([nx, ny, nz], -1) / np.sqrt(nx * nx + ny * ny + 1)[..., None]
+    n[~there] = (0, 0, 1)
+    normal = np.ceil((n * 0.5 + 0.5) * 255 - 0.5).astype(np.uint8)
+    normal[~there] = (128, 128, 255)
+    ao, rough = ao_map(d), roughness_map(rgba.convert("RGB"), fine)
+    return {"height": to_img(np.where(there, d, 0)), "normal": Image.fromarray(normal, "RGB"),
+            "rough": to_img(np.where(there, rough, 1)), "ao": to_img(np.where(there, ao, 1))}
+
+
+def lamp_frames(im, maps, frames=24):
+    """The picture lit by a warm lamp circling in front of it (RGB arrays): what its normal map does in a game."""
+    rgba = im.convert("RGBA")
+    back = Image.new("RGBA", im.size, (24, 24, 32, 255))
+    back.alpha_composite(rgba)
+    rgb = np.asarray(back.convert("RGB"), np.float64)
+    n = np.asarray(maps["normal"], np.float64) / 127.5 - 1
+    ao = np.asarray(maps["ao"], np.float64)[..., None] / 255
+    h, w = n.shape[:2]
+    y, x = np.mgrid[0:h, 0:w]
+    out = []
+    for t in np.linspace(0, 2 * np.pi, frames, endpoint=False):
+        lx, ly = w * (0.5 + 0.42 * np.cos(t)), h * (0.42 + 0.36 * np.sin(t))
+        to = np.stack([(lx - x) / max(w, h), (y - ly) / max(w, h), np.full((h, w), 0.3)], -1)
+        far = np.linalg.norm(to, axis=-1, keepdims=True)
+        lit = np.clip((n * to / far).sum(-1, keepdims=True), 0, 1) / (1 + 4 * far ** 2)
+        out.append(np.clip(rgb * (0.25 * ao + 1.5 * lit * np.array([1, 0.92, 0.75])), 0, 255).astype(np.uint8))
+    return out
+
+
 def make_maps(im, tile=None, strength=4.0, detail=0.5, invert=False):
     """{'height': L, 'normal': RGB, 'rough': L, 'ao': L} for a colour picture."""
     h = height_map(im, tile, detail, invert)

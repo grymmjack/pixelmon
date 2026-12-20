@@ -12,7 +12,6 @@ import json
 import os
 import random
 import re
-import tempfile
 
 import numpy as np
 from PIL import Image
@@ -261,10 +260,27 @@ def paint_layer(a, tmp, tag, words, seed, base, lines, w, h, read, rest, onward=
     return None
 
 
-def load_source(a):
-    """--animate-from: a picture you have -> (full-size picture for klein, the small one kept to the pixel or None,
+def even_lines(full, w, h):
+    """The grid of a picture enlarged by us."""
+    return tuple(np.round(np.linspace(0, n, m + 1)).astype(int) for n, m in ((full.width, w), (full.height, h)))
+
+
+def own_reader(own):
+    """picture -> its nearest colours among `own` (n x 3), however many there are."""
+    lab = sprites.oklab(own)
+
+    def read(img):
+        rgb = np.asarray(img.convert("RGB"))
+        x = sprites.oklab(rgb.reshape(-1, 3))
+        return np.concatenate([own[((x[i:i + 4096, None] - lab[None]) ** 2).sum(2).argmin(1)]
+                               for i in range(0, len(x), 4096)]).reshape(rgb.shape).astype(np.uint8)
+    return read
+
+
+def load_source(path, limit=256):
+    """--animate-from / --layers-from: a picture you have -> (full-size picture for klein, the small one kept to the pixel or None,
     the recipe it was made with when it's one of ours, else None)."""
-    path = os.path.abspath(os.path.expanduser(a.animate_from))
+    path = os.path.abspath(os.path.expanduser(path))
     src = Image.open(path).convert("RGB")
     ours = os.path.join(os.path.dirname(path), ".full", os.path.splitext(os.path.basename(path))[0])
     if os.path.isfile(ours + ".png") and os.path.isfile(ours + ".json"):
@@ -281,7 +297,7 @@ def load_source(a):
             if (np.repeat(np.repeat(small, s, 0), s, 1) == arr).all():
                 k = s
     small = src.resize((w // k, h // k), Image.NEAREST)
-    if max(small.size) > 256:                        # a full-size painting: made small like a fresh one
+    if max(small.size) > limit:                        # a full-size painting: made small like a fresh one
         return src.resize(canvas(w, h), Image.LANCZOS), None, None
     s = max(1, round(canvas(*small.size)[0] / small.width))
     s = max(1, 16 * round(s / 16)) if s >= 24 else s
@@ -296,7 +312,7 @@ def make(a, dest, tmp, name, seed, style):
     tag = f"{name}_s{seed}"
     made_with = None
     if a.animate_from:
-        base, small, made_with = load_source(a)
+        base, small, made_with = load_source(a.animate_from)
         if made_with:                                # read it the way it was made
             style, a.palette, a.custom_hex = made_with["style"], made_with["palette"], made_with["custom_hex"]
         w, h = small.size if small else (a.sw, a.sh)
@@ -316,16 +332,11 @@ def make(a, dest, tmp, name, seed, style):
     if made_with:
         lines, rest, subject = cells.grid(base, w, h), np.asarray(small), None
     elif small:                                      # its pixels as they are: an even grid, its own colours
-        lines = tuple(np.round(np.linspace(0, n, m + 1)).astype(int) for n, m in ((base.width, w), (base.height, h)))
+        lines = even_lines(base, w, h)
         rest = np.asarray(small)
         own = np.unique(rest.reshape(-1, 3), axis=0)
         if len(own) <= 256:
-            lab = sprites.oklab(own)
-
-            def read(img):
-                x = sprites.oklab(np.asarray(img.convert("RGB")).reshape(-1, 3))
-                return np.concatenate([own[((x[i:i + 4096, None] - lab[None]) ** 2).sum(2).argmin(1)]
-                                       for i in range(0, len(x), 4096)]).reshape(h, w, 3).astype(np.uint8)
+            read = own_reader(own)
         subject = None
     else:
         lines = cells.grid(base, w, h)
@@ -440,7 +451,7 @@ def keep_full(dest, tag, base, recipe):
 def run(a, dest, slug, pixelmon):
     global P
     P = sprites.P = pixelmon
-    tmp = tempfile.mkdtemp(prefix="pixelmon-portrait-")
+    tmp = sprites.work_dir("pixelmon-portrait-")
     style = a.portrait or "plain"
     name = a.name or (slug(os.path.splitext(os.path.basename(a.animate_from))[0]) if a.animate_from else slug(a.prompt))
     made = []
