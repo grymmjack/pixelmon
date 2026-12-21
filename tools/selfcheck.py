@@ -880,6 +880,13 @@ def main():
     check("GUI form: layers with a new picture, and maps from depth", "--layers-from" not in argv and refused
           and argv[argv.index("--layers") + 1] == "the knight, the gate" and gui.layers_total(form) == 10
           and "--maps" in deep and "--maps-depth" in deep, argv)
+    import make_game_presets as gp
+    kp = [s for s in gp.specs() if s[0] == "KLEIN"]
+    kv = {s[1]: gui.build_argv(dict(s[6], seed=1)) for s in kp}
+    check("KLEIN presets: every one makes a klein command, without the form's SDXL LoRA",
+          len(kp) >= 30 and all(("--engine" in v and v[v.index("--engine") + 1] == "klein") for v in kv.values())
+          and not any("--lora" in v for v in kv.values()) and "--layers" in kv["LAYERS-PARALLAX"]
+          and "--maps-depth" in kv["MAPS-SPRITE"] and "--moves" in kv["MOVES-KNIGHT"], len(kp))
     t = portrait.timeline([portrait.GESTURES["blink"][1], portrait.GESTURES["smoke"][1]])
     shown = {s[1] for s, _ in t}
     check("portraits: gestures share one loop, each on its own clock",

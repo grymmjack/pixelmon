@@ -4768,7 +4768,7 @@ function renderPresetsPane() {
   const shown = PRESETS.filter(p => PFOLDER === "*" || p.folder === PFOLDER);
   $("presetsPane").innerHTML = bar + importZone + (shown.length ? `<div class="pcards">${shown.map(p => {
     const f = (p.snapshot && p.snapshot.form) || {};
-    const bits = upOnly(p.snapshot) ? upSummary(p.snapshot.up) : [f.lora && f.lora.replace(".safetensors", ""), f.outW && `${f.outW}×${f.outH}`, f.palette,
+    const bits = upOnly(p.snapshot) ? upSummary(p.snapshot.up) : [f.engine === "klein" ? "FLUX.2 klein" : f.lora && f.lora.replace(".safetensors", ""), f.outW && `${f.outW}×${f.outH}`, f.palette,
                   f.dither && f.dither !== "none" && f.dither, f.seedLock && f.seed && `seed ${f.seed}`,
                   p.snapshot && p.snapshot.steer && p.snapshot.steer.use && `🧭 ${p.snapshot.steer.sel.length}`,
                   p.snapshot && p.snapshot.evo && p.snapshot.evo.parent && "🧬",

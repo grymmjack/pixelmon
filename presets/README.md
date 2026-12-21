@@ -23,7 +23,13 @@ presets/<FOLDER>/
   magic fire, an explosion, smoke and sparkles, blink / talk / smoke portrait loops, and
   FLUX.2 klein portraits in the looks of Wasteland, Bard's Tale, the Gold Box games and VGA.
 
-`gui/make_game_presets.py` builds those three (it renders each sample on the server). SDXL can't
+- **KLEIN/** — presets for the FLUX.2 klein engine, each sample the best of 3-4 seeds: story scenes (a bridge
+  battle, a tavern, a rainy cyberpunk street, ruins, a harbour, a hangar, an isometric room, a title backdrop),
+  old machines (EGA, C64 multicolor, Game Boy, PICO-8), cut-out sprites, icons and props, portraits, two
+  🧅 layered pictures (the card is the parallax GIF; the render also gives a .draw file), two with 🗺 maps from
+  depth, an art-mode painting, and three characters that move (🎞 Animate with klein).
+
+`gui/make_game_presets.py` builds those four (it renders each sample on the server). SDXL can't
 hold a regular grid, so there's no checkerboard, diamond plate or office ceiling grid among them.
 - **UPSCALE AND REPAIR/** — 🔍 presets (JPEG → clean pixel art, a 4x upscale, and a big JPEG cleaned
   and enlarged 2x): each sets the upscale / JPEG-repair controls, not the prompt; the first two load an

@@ -1,11 +1,13 @@
 """Game-asset presets for pixelmon-gui: textures (walls, floors, ceilings, doors, paintings, decor) and
-animation (characters, effects, portrait loops). Renders one sample per preset on the render server with
+animation (characters, effects, portrait loops), and a set for the FLUX.2 klein engine. Renders one sample per preset on the render server with
 the GUI's own build_argv(), then writes <name>.json + its picture into these preset folders:
 
     GAME TEXTURES      retro VGA pixel art, 64 px, tiling where it should (walls / floors / ceilings)
     GAME TEXTURES HD   512 px material swatches: --surface, tiling, + height / normal / rough / AO maps
     GAME ANIMATION     🎞 Animate tab presets: characters, top-down RPG sets, a turnaround, effects,
                        portrait loops (the card shows a sample GIF)
+    KLEIN              Engine on FLUX.2 klein: scenes, old machines, sprites, icons, portraits, layers,
+                       maps from depth, paintings, and characters that move
 
     ~/ComfyUI/.venv/bin/python gui/make_game_presets.py                    # every missing one
     ~/ComfyUI/.venv/bin/python gui/make_game_presets.py WALL-STONE-BRICK   # just the named ones
@@ -13,7 +15,7 @@ the GUI's own build_argv(), then writes <name>.json + its picture into these pre
     ~/ComfyUI/.venv/bin/python gui/make_game_presets.py --force NAME       # render again, overwrite
 
 A preset that's already there is left alone unless --force. Then `python3 gui/presets_sync.py export
-"GAME TEXTURES" "GAME TEXTURES HD" "GAME ANIMATION"` copies them into the repo's presets/.
+"GAME TEXTURES" "GAME TEXTURES HD" "GAME ANIMATION" KLEIN` copies them into the repo's presets/.
 """
 import glob, json, os, shutil, subprocess, sys, tempfile, time
 
@@ -22,7 +24,7 @@ sys.path.insert(0, os.path.join(REPO, "gui"))
 import server  # noqa: E402  (build_argv, load_presets)
 
 ROOT = os.environ.get('GP_ROOT') or os.path.expanduser('~/pixelmon-gallery/gui-presets')
-WORK = tempfile.mkdtemp(prefix="pixelmon-gamepresets-")
+WORK = None                                  # main() makes it: importing this file leaves nothing behind
 LORAS = server.load_presets()
 PIXEL_NEG = ("(3d render, realistic, photograph:1.3), (blurry:1.2), smooth gradient, (antialiased:1.1), "
              "jpeg artifacts, (text, watermark, signature:1.3)")
@@ -86,7 +88,15 @@ PIXEL = [
 ]
 # a sample seed picked from candidates (else 3000 + 13 x its place in the list); SDXL can't hold a regular grid
 # (checkerboard, diamond plate, office tiles came out as diagonal scraps at every wording), so none of those
-SEED_OF = {"WALL-WOOD-PLANKS": 5101, "FLOOR-WOODEN": 5100, "SKELETON-ENEMY": 6100, "PORTRAIT-WASTELAND": 11, "ZOMBIE-ENEMY": 6200}
+SEED_OF = {"WALL-WOOD-PLANKS": 5101, "FLOOR-WOODEN": 5100, "SKELETON-ENEMY": 6100, "PORTRAIT-WASTELAND": 11, "ZOMBIE-ENEMY": 6200,
+           # KLEIN: the best of 3-4 candidates each
+           "SCENE-BRIDGE-BATTLE": 303, "SCENE-TAVERN": 101, "SCENE-CYBERPUNK-STREET": 303, "SCENE-FOREST-RUINS": 303,
+           "SCENE-PIRATE-HARBOUR": 303, "SCENE-SPACE-HANGAR": 303, "SCENE-ISOMETRIC-ROOM": 303, "TITLE-BACKDROP": 202,
+           "EGA-ADVENTURE": 404, "C64-MULTICOLOR": 101, "GAMEBOY-SCREEN": 101, "PICO8-SCENE": 303, "SPRITE-HERO-64": 303,
+           "SPRITE-HERO-32": 303, "SPRITE-MONSTER-96": 303, "SPRITE-BOSS-128": 202, "SPRITE-VEHICLE-96": 202,
+           "SPRITE-BUILDING-128": 202, "ICON-ITEM-48": 101, "ICON-WEAPON-48": 202, "PROP-CHEST-64": 303, "PORTRAIT-RPG-128": 101,
+           "PORTRAIT-ALIEN-EGA": 101, "LAYERS-CAMPFIRE": 303, "LAYERS-PARALLAX": 101, "MAPS-LIT-RELIEF": 101, "MAPS-SPRITE": 303,
+           "PAINTING-KEY-ART": 202, "MOVES-KNIGHT": 101, "MOVES-ORC": 101, "MOVES-RPG-4WAY": 101}
 # ---- GAME TEXTURES HD: name, note, surface words (--surface adds "seen straight on, even light…")
 HD = [
     ("HD-STONE-BRICK", "worn grey stone brick wall, dark mortar lines"),
@@ -157,16 +167,94 @@ LOOKS = [
 ]
 
 
+# ---- KLEIN: name, note, subject, w, h, what differs from a plain klein scene (form fields; "adv" = the ⚙ Advanced ones).
+# Klein reads plain sentences: who, where, doing what, then the light. Its 32 own colours are the default ("colors").
+CUT = {"cutout": True, "kind": "game sprite", "no_sprite_suffix": False}
+KLEIN = [
+    ("SCENE-BRIDGE-BATTLE", "A story in one picture: who, where, doing what. 320 x 200, 48 colours of its own.",
+     "a knight with a blue shield holds a narrow stone bridge against two big green trolls with clubs, storm clouds with lightning, a burning village on the hill behind", 320, 200, {"colors": 48}),
+    ("SCENE-TAVERN", "A busy room with several people. 320 x 200.",
+     "inside a medieval tavern at night, a slim young bard in a feathered hat plays the lute on the left, two bearded dwarves clink beer mugs at the table in the middle, a hooded stranger sits alone on the right, a big stone fireplace, warm orange light", 320, 200, {"colors": 48}),
+    ("SCENE-CYBERPUNK-STREET", "Neon and rain, 16:9. 384 x 216.",
+     "a rainy cyberpunk street at night seen from the pavement, a woman in a yellow raincoat with a clear umbrella walks past a steaming noodle stand, pink and cyan neon lights reflected in the puddles, a flying car above the towers", 384, 216, {"colors": 64}),
+    ("SCENE-FOREST-RUINS", "Adventure-game backdrop: a place to walk around in. 320 x 200.",
+     "an overgrown temple ruin in a deep green forest, a stone staircase leads up to a dark doorway between two broken statues, sunbeams fall through the leaves, a small stream in the foreground", 320, 200, {"colors": 48}),
+    ("SCENE-PIRATE-HARBOUR", "Sunset harbour. 320 x 200.",
+     "a pirate harbour at sunset, a three-masted ship with black sails at a wooden pier, barrels and crates in front, crooked wooden houses on the cliff with lit windows, orange sky and purple clouds", 320, 200, {"colors": 48}),
+    ("SCENE-SPACE-HANGAR", "Sci-fi base. 384 x 216.",
+     "a huge space station hangar, a battered orange cargo spaceship stands on its landing legs, a mechanic welds its wing with bright sparks, a small round robot carries a toolbox, the open bay door shows a ringed planet and stars", 384, 216, {"colors": 48}),
+    ("SCENE-ISOMETRIC-ROOM", "One isometric room on a plain backdrop. 256 x 256.",
+     "an isometric cutaway view of a small wizard's study, two walls and a wooden floor, a desk with an open book and candles, full bookshelves, a telescope, a round red rug, a sleeping black cat, plain dark blue background", 256, 256, {"colors": 48}),
+    ("TITLE-BACKDROP", "Title screen backdrop: empty sky on top for your logo. 320 x 200.",
+     "a lone rider on a horse stands small on a hill at the bottom of the picture, looking at a distant black castle on a mountain, a huge empty evening sky from dark blue to orange fills the upper half", 320, 200, {"colors": 32}),
+    ("EGA-ADVENTURE", "The 16 EGA colours with a light Bayer dither. 320 x 200.",
+     "a castle courtyard with a stone well, a king in a red robe talks to a young adventurer in a green tunic, flags on the towers, bright blue sky with white clouds", 320, 200, {"palette": "EGA", "dither": "bayer4", "dither_amount": 0.2}),
+    ("C64-MULTICOLOR", "Commodore 64: its 16 colours and wide 2 x 1 pixels. 320 x 200.",
+     "a brave explorer with a torch stands before a giant stone idol with glowing eyes in a jungle temple, simple bold shapes", 320, 200, {"palette": "C=64", "pixel_size": "2x1"}),
+    ("GAMEBOY-SCREEN", "A full Game Boy screen, 4 shades. 160 x 144.",
+     "a small village by a lake with a windmill, a boy with a cap and his dog walk along the path, simple bold shapes, strong light and dark", 160, 144, {"palette": "GAMEBOY"}),
+    ("PICO8-SCENE", "PICO-8's screen and colours. 128 x 128.",
+     "a little red rocket stands on a purple moon, an astronaut waves beside it, stars and a big blue planet in the dark sky, simple bold shapes", 128, 128, {"palette": "PICO-8"}),
+    ("SPRITE-HERO-64", "Game character, background cut out. 64 x 64.",
+     "a female elf ranger in a green hood drawing a longbow, full body, seen from the side", 64, 64, {**CUT, "colors": 24}),
+    ("SPRITE-HERO-32", "Small character, 16 colours, cut out. 32 x 32.",
+     "a little knight with a big helmet, a red plume, a sword and a round shield, full body, big head, simple bold shapes", 32, 32, {**CUT, "colors": 16}),
+    ("SPRITE-MONSTER-96", "Enemy with detail, cut out. 96 x 96.",
+     "a hulking swamp troll covered in moss and mushrooms, long arms, a tree trunk as a club, full body", 96, 96, {**CUT, "colors": 32}),
+    ("SPRITE-BOSS-128", "End boss, cut out. 128 x 128.",
+     "a giant undead dragon with torn wings, bare ribs and green fire in its mouth, full body, seen from the side", 128, 128, {**CUT, "colors": 32}),
+    ("SPRITE-VEHICLE-96", "A vehicle from the side, cut out. 96 x 64.",
+     "a rusty post-apocalyptic armoured car with spikes, a roof gun and big off-road wheels, seen exactly from the side", 96, 64, {**CUT, "colors": 24}),
+    ("SPRITE-BUILDING-128", "A building for a map or a strategy game, cut out. 128 x 128.",
+     "an isometric fantasy blacksmith's house with a smoking chimney, an anvil and a glowing forge in front, one single building", 128, 128, {**CUT, "colors": 32}),
+    ("ICON-ITEM-48", "Inventory icon, cut out. 48 x 48.",
+     "one round glass bottle of glowing red healing potion with a cork", 48, 48, {**CUT, "kind": "", "colors": 16}),
+    ("ICON-WEAPON-48", "Weapon icon, cut out. 48 x 48.",
+     "one ornate battle axe with a blue gem and a leather grip, lying diagonally", 48, 48, {**CUT, "kind": "", "colors": 16}),
+    ("PROP-CHEST-64", "A prop for a room, cut out. 64 x 64.",
+     "an open wooden treasure chest with iron bands, overflowing with gold coins and jewels", 64, 64, {**CUT, "kind": "", "colors": 24}),
+    ("PORTRAIT-RPG-128", "Dialogue portrait, still. 128 x 128. (Moving ones: GAME ANIMATION, or the 🎞 Animate tab.)",
+     "a weathered female ranger with grey braids, a scar across the cheek and a wolf fur collar, head and shoulders, looking at the viewer, dark green background", 128, 128, {"kind": "character portrait", "colors": 32}),
+    ("PORTRAIT-ALIEN-EGA", "Sci-fi contact in the 16 EGA colours. 96 x 96.",
+     "a wise blue-skinned alien merchant with big yellow eyes, long pointed ears and gold jewellery, head and shoulders, facing the viewer, plain black background", 96, 96, {"kind": "character portrait", "palette": "EGA"}),
+    ("LAYERS-CAMPFIRE", "🧅 In layers: the picture, a .draw file with every layer, and a parallax GIF. 192 x 128, about a minute.",
+     "a knight sits on a log beside a campfire at night, a ruined stone tower on the hill behind, a big moon and stars", 192, 128,
+     {"colors": 32, "in_layers": True, "layer_things": "the campfire, the knight and the log, the stone tower", "layer_fmt": "draw"}),
+    ("LAYERS-PARALLAX", "🧅 A side-scroller backdrop in layers, for parallax scrolling. 320 x 180.",
+     "a side-scrolling game background, a wooden fence in the foreground, behind it a red barn and a windmill on green fields, snowy mountains far away, blue sky with white clouds", 320, 180,
+     {"colors": 32, "in_layers": True, "layer_things": "the wooden fence, the red barn, the windmill, the snowy mountains", "layer_fmt": "draw"}),
+    ("MAPS-LIT-RELIEF", "🗺 With height, normal, roughness and shadow maps from its real depth, and a lamp GIF. 128 x 128.",
+     "a stone wall relief of a roaring lion's head, seen straight on, grey stone, even light", 128, 128,
+     {"colors": 32, "adv": {"maps_depth": True}}),
+    ("MAPS-SPRITE", "🗺 A cut-out sprite with a normal map, for a game with moving lights. 96 x 96.",
+     "a stone golem with glowing blue runes on its chest, full body, facing the viewer", 96, 96, {**CUT, "colors": 32, "adv": {"maps_depth": True}}),
+    ("PAINTING-KEY-ART", "Art mode: a full-size painting, no pixels. 1024 x 576. klein likes to sign paintings in a corner: crop it, or try another seed.",
+     "an old lighthouse on a black cliff in a storm at dusk, huge waves break against the rocks, its warm beam cuts through the rain, a small fishing boat in the distance, thick visible oil brush strokes", 1024, 576, {"art": True, "colors": ""}),
+]
+# characters painted by klein (🎞 Animate): as CHARS
+KLEIN_CHARS = [
+    ("MOVES-KNIGHT", "Side-scroller hero: walk, attack.", "a knight in blue armour with a red cape holding one longsword",
+     ["walk", "attack"], "1", "side", 64, (["walk"], "1")),
+    ("MOVES-ORC", "Enemy: walk, attack, death.", "a big green orc in brown leather armour holding one axe",
+     ["walk", "attack", "death"], "1", "side", 64, (["attack"], "1")),
+    ("MOVES-RPG-4WAY", "Top-down RPG hero, 4 directions: walk, idle. Sample: the turnaround.", "a young red-haired adventurer in a green tunic and brown boots",
+     ["walk", "idle"], "4", "topdown", 48, (["stand"], "4")),
+]
+
+
 def composed(f):
-    p = LORAS.get(f["lora"]) or {}
-    parts = [f["subject"].strip()] + ([p["trigger"]] if p.get("trigger") else [])
-    if p.get("kinds"):
+    p, klein = LORAS.get(f["lora"]) or {}, f.get("engine") == "klein"    # klein: no LoRA trigger, the tags as plain words
+    parts = [f["subject"].strip()] + ([p["trigger"]] if p.get("trigger") and not klein else [])
+    if p.get("kinds") or klein:
         parts += [f[k] for k in ("kind", "genre", "era") if f[k]]
     return ", ".join(x for x in parts if x)
 
 
 def form_params(f, adv=None):
     """The GUI's params() for a form (what the ▶ RENDER button sends)."""
+    klein = {"lora": "", "engine": "klein", "colors": f.get("colors", "")} if f.get("engine") == "klein" else {}
+    if klein and f.get("in_layers"):
+        klein["layers"] = {"things": f["layer_things"], "formats": [f["layer_fmt"]]}
     return {"prompt": composed(f), "negative": f["negative"], "lora": f["lora"], "lora_strength": f["lora_strength"],
             "styles": f["styles"], "out": f"{f['outW']}x{f['outH']}", "snap_pixels": f["snap_pixels"],
             "fit_subject": f["fit_subject"], "color_match": f["color_match"], "transparent": f["transparent"],
@@ -175,12 +263,13 @@ def form_params(f, adv=None):
             "dither": f["dither"], "dither_amount": f["dither_amount"], "despeckle": f["despeckle"],
             "pixel_angles": f["pixel_angles"], "angle_grid": f["angle_grid"], "pixel_size": f["pixel_size"],
             "thin_lines": f["thin_lines"], "seed": -1, "n": 1, "name": "", "steps": f["steps"], "cfg": f["cfg"],
-            "fast": f["fast"], "adv": dict(adv or {})}
+            "fast": f["fast"], "cutout": f.get("cutout", False), "adv": dict(adv or {}), **klein}
 
 
 def anim_params(f, a):
     """The 🎞 Animate tab's job (anGo) for a form + tab settings."""
-    trig = (LORAS.get(f["lora"]) or {}).get("trigger") or ""
+    klein = f.get("engine") == "klein"
+    trig = "" if klein else (LORAS.get(f["lora"]) or {}).get("trigger") or ""
     if a["mode"] == "effect":
         raw, sprite = a["fxlook"], {"kind": "effect", "effect": a["effect"], "size": a["fxsize"]}
     else:
@@ -188,8 +277,8 @@ def anim_params(f, a):
                                   "view": a["view"], "size": a["size"]}
     sprite.update(a["fine"][a["mode"]])
     prompt = f"{raw}, {trig}" if raw and trig else raw
-    return {"prompt": prompt, "lora": f["lora"], "lora_strength": f["lora_strength"], "palette": f["palette"],
-            "seed": -1, "n": 1, "name": "", "sprite": sprite}
+    return {"prompt": prompt, "lora": "" if klein else f["lora"], "lora_strength": f["lora_strength"], "palette": f["palette"],
+            "seed": -1, "n": 1, "name": "", "sprite": sprite, **({"engine": "klein", "colors": f.get("colors", "")} if klein else {})}
 
 
 def run(p, seed, out):
@@ -273,10 +362,25 @@ def specs():
         a = dict(json.loads(json.dumps(AN_BASE)), mode="portrait", look=look, gest=gest, gesture=words)
         req = {"prompt": subj, "engine": "klein", "portrait": {"look": look, "animate": "; ".join(x for x in (",".join(gest), words) if x)}}
         out.append(("GAME ANIMATION", name, note, f, {}, dict(a, active=True), req, [lambda n: n.endswith("_x4.gif"), plain]))
+    klein_form = dict(BASE_FORM, engine="klein", colors="", era="", negative="", despeckle=0)
+    for name, note, subj, w, h, more in KLEIN:
+        more = dict(more)
+        adv = more.pop("adv", {})
+        f = dict(klein_form, subject=subj, outW=w, outH=h, **more)
+        card_of = [lambda n: n.endswith("_parallax.gif")] if f.get("in_layers") else []     # layers: the parallax GIF
+        out.append(("KLEIN", name, note, f, adv, None, form_params(f, adv), card_of + [plain]))
+    for name, note, char, moves, dirs, view, size, (smoves, sdirs) in KLEIN_CHARS:
+        f = dict(klein_form, kind="game sprite", subject=char, outW=size, outH=size)
+        a = dict(json.loads(json.dumps(AN_BASE)), mode="moves", char=char, moves=moves, dirs=dirs, view=view, size=size)
+        sample = dict(a, moves=smoves, dirs=sdirs)
+        want = (lambda n: n.endswith("_turnaround_x4.gif")) if smoves == ["stand"] and sdirs != "1" else (lambda n: n.endswith("_x4.gif"))
+        out.append(("KLEIN", name, note, f, {}, dict(a, active=True), anim_params(f, sample), [want, plain]))
     return out
 
 
 def main(args):
+    global WORK
+    WORK = tempfile.mkdtemp(prefix="pixelmon-gamepresets-")
     force = "--force" in args
     args = [x for x in args if x != "--force"]
     folder_only = None
@@ -285,11 +389,13 @@ def main(args):
         folder_only, args = args[i + 1], args[:i] + args[i + 2:]
     only = set(args)
     all_specs = specs()
-    for folder in sorted({s[0] for s in all_specs}):         # each folder's display order: as listed here
+    wanted = {s[0] for s in all_specs if (not only or s[1] in only) and (not folder_only or s[0] == folder_only)}
+    for folder in sorted(wanted):                            # a new folder's display order: as listed here; else kept
         d = os.path.join(ROOT, folder)
         os.makedirs(d, exist_ok=True)
         names = [s[1] for s in all_specs if s[0] == folder]
-        server._write_json(os.path.join(d, server.PRESET_ORDER), names)
+        have = server._read_json(os.path.join(d, server.PRESET_ORDER), [])
+        server._write_json(os.path.join(d, server.PRESET_ORDER), have + [n for n in names if n not in have])
     done = failed = 0
     for idx, (folder, name, note, form, adv, anim, req, prefer) in enumerate(all_specs):
         if (only and name not in only) or (folder_only and folder != folder_only):
