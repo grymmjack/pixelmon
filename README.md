@@ -32,6 +32,8 @@ pixelmon "a knight" --palette PICO-8 --size 32 --transparent
   role-playing games. Or make a picture you have blink, talk and smoke (`--animate-from`).
 - **Layers** (`--layers "the knight, the gate"`): lifts things off a picture and paints what was behind, saved as a
   layered DRAW / Photoshop / Krita / GIMP file plus a parallax GIF.
+- **Paint out, paint in** (`--paint-out scene.png --mask leftover.png`): takes away what you marked and paints what was
+  behind it, or paints something new there (`--paint-in`). Every other pixel stays as it is.
 - **Maps from depth** (`--maps-from scene.png --maps-depth`): height, normal, roughness and AO for lighting a
   scene, a face or a sprite in a game, with a GIF of a lamp going round it.
 - **56 bundled palettes** (PICO-8, NES, ENDESGA-32, DawnBringer, EGA, C64, Game Boy…), a custom hex
@@ -584,6 +586,29 @@ the picture's own pixels, so the layers on top of each other are the picture aga
   cauldron before the witch behind it).
 
 In the GUI: with Engine on FLUX.2 klein, tick **🧅 in layers** and name the things; or click a picture you have, then **🧅 Layers**.
+
+### Paint out, paint in (`--paint-out`, `--paint-in`)
+
+klein left a reindeer's head hanging in the sky? Mark it and take it away.
+
+```bash
+pixelmon --paint-out scene.png --mask leftover.png                                       # no words needed
+pixelmon "a small pine tree covered in snow" --paint-in scene.png --mask place.png       # something new there instead
+```
+
+The mask is a picture as big as the other one, white where it should change (a loose shape round the thing, its shadow
+and outline included). FLUX.2 klein sees that place as a flat hole, so it never knows what was there and can't put it
+back. About 10 s each.
+
+- **Saved:** the whole picture, and `NAME_patch.png` with just the new pixels, see-through around them. `--patch-only`
+  saves only that one. `-n 4` paints four, each with its own seed.
+- **What changes:** with `--paint-out` only the marked pixels, everything else is the same to the pixel. With `--paint-in`
+  a tip that sticks out of the mark (a tree a little taller) comes along. A picture of up to 256 colours keeps to its own;
+  `--palette` picks others.
+- **See-through pictures** stay so: where nothing was behind the thing, the picture becomes see-through.
+- **Any size:** klein looks at the marked place and what's around it, not at the whole of a big picture.
+- **In [DRAW](https://github.com/grymmjack/DRAW):** select it, then AI > Paint Out Selection or Paint In Selection. The new
+  pixels come in on their own layer.
 
 ### EGA / Wasteland portrait look (SDXL)
 
@@ -1541,6 +1566,7 @@ pixelmon/
 ├── sprites.py                 --moves / --effect: sprite animation (SDXL: per-frame inpaint; klein: pose + character pictures; strips + GIFs)
 ├── portrait.py                --portrait / --animate with klein: game portraits, still and moving
 ├── layers.py                  --layers: a picture taken apart into layers with klein
+├── paintout.py                --paint-out / --paint-in: a marked place painted anew with klein
 ├── poses.py                   the 3D stick figure: moves, directions, OpenPose drawing
 ├── textures.py                --surface / --flatten / --maps: seam-safe resize, even light, material maps
 ├── sheet.py                   --sheet: contact sheets

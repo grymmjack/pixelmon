@@ -280,6 +280,12 @@ def print_help():
         opt("--layers-from PIC", "split a picture you have (pixel art up to 640 px)"),
         opt("--layers-format L", "draw, psd, ora, xcf (a comma list)", "draw"),
         "",
+        f"{c['b']}{c['cyan']}PAINT OUT, PAINT IN{c['rst']}  {c['dim']}(FLUX.2 klein: only the marked pixels of a picture change){c['rst']}",
+        opt("--paint-out PIC", "take away what --mask marks and paint what was behind it (no words needed)"),
+        opt("--paint-in PIC", 'paint the prompt into the marked place: "a small pine tree" --paint-in scene.png --mask m.png'),
+        opt("--mask IMG", "as big as the picture, white where it should change"),
+        opt("--patch-only", "save just the new pixels, see-through around them (a layer to put on top)"),
+        "",
         f"{c['b']}{c['cyan']}ANIMATION WITH SDXL{c['rst']}  {c['dim']}(EXPERIMENTAL — one gesture → GIF; "
         f"best for glow/light. --portrait draws small motion far better){c['rst']}",
         opt("--animate GESTURE", "preset (blink/talk/glow/smoke/breathe) or free text"),
@@ -2360,7 +2366,7 @@ def main():
     p.add_argument("--mask-mode", dest="mask_mode", default="fill", choices=["fill", "blend"],
                    help="fill = the masked area starts blank, so something new is drawn (change/add/erase; use "
                         "--denoise 1); blend = starts from what's there (subtle tweaks, --denoise 0.4-0.7). default fill")
-    p.add_argument("--mask-grow", dest="mask_grow", type=int, default=6, metavar="PX",
+    p.add_argument("--mask-grow", dest="mask_grow", type=int, default=None, metavar="PX",
                    help="blend margin around the mask at generation size. default 6")
     p.add_argument("--no-inpaint-crop", dest="inpaint_crop", action="store_false",
                    help="with --mask: render the whole image instead of just the area around a small mask "
@@ -2470,6 +2476,13 @@ def main():
                    help="--layers for a picture you have (pixel art up to 640 px) instead of a new one")
     p.add_argument("--layers-format", dest="layers_format", default="draw", metavar="LIST",
                    help="the layered file(s): draw, psd, ora (Krita, GIMP), xcf; a comma list. default draw")
+    p.add_argument("--paint-out", dest="paint_out", default=None, metavar="PICTURE",
+                   help="with --mask: take away what the mask marks and paint what was behind it, with the FLUX.2 klein "
+                        "engine. every other pixel stays as it is")
+    p.add_argument("--paint-in", dest="paint_in", default=None, metavar="PICTURE",
+                   help="with --mask and a prompt: paint the prompt into the marked place of a picture (FLUX.2 klein)")
+    p.add_argument("--patch-only", dest="patch_only", action="store_true",
+                   help="with --paint-out / --paint-in: save only the new pixels, on a see-through picture of the same size")
     p.add_argument("--redo", default=None, metavar="STRIP.png:N[,N]",
                    help="paint single frames of a --moves --engine klein strip again with a new seed (numbers from 1): "
                         "the rest, the palette, the GIFs and the mirrored direction follow. STRIP.png:undo takes it back")
@@ -2579,7 +2592,7 @@ def main():
         if not (a.pixel_art or a.repair or a.upscale_model):
             a.repair = "1x-DeJPG-realplksr-otf.safetensors"
     nothing_to_make = not (a.prompt or a.batch or a.batch_file or a.mesh or a.turnaround or a.upscale or a.maps_from
-                           or a.effect or a.animate_from or a.redo or a.layers_from)
+                           or a.effect or a.animate_from or a.redo or a.layers_from or a.paint_out or a.paint_in)
     if a.wrapper_local_url:
         # bin/pixelmon asks which ComfyUI on this machine (if any) this command renders on, and starts the
         # default one when it's down. Help, listings and dry runs need none; neither does a remote target.
@@ -2606,6 +2619,28 @@ def main():
         return upscale.run(sys.modules[__name__], a, p)
     if a.upscale_model or a.repair or a.upscale_to or a.pixel_art:
         p.error("--upscale-model / --repair / --upscale-to / --pixel-art go with --upscale or --fix-jpeg PICTURE")
+    a.mask_grow_given, a.mask_grow = a.mask_grow or 0, 6 if a.mask_grow is None else a.mask_grow
+    paint = "--paint-in" if a.paint_in else "--paint-out" if a.paint_out else None
+    if paint:
+        if a.paint_in and a.paint_out:
+            p.error("--paint-out or --paint-in: one at a time")
+        pic = os.path.expanduser(a.paint_in or a.paint_out)
+        if not os.path.isfile(pic):
+            p.error(f"{paint}: no such file: {pic}")
+        if not a.mask or not os.path.isfile(os.path.expanduser(a.mask)):
+            p.error(f"{paint} needs --mask IMG: as big as the picture, white where it should change"
+                    + (f" (no such file: {a.mask})" if a.mask else ""))
+        if a.paint_in and not a.prompt:
+            p.error('--paint-in needs a prompt: what to paint there, e.g. "a small pine tree"')
+        bad = [f for f, on in [("--init", a.init), ("--layers", a.layers is not None), ("--layers-from", a.layers_from), ("--moves", a.moves),
+                               ("--effect", a.effect), ("--portrait", a.portrait), ("--animate", a.animate), ("--batch", a.batch),
+                               ("--batch-file", a.batch_file), ("--post-sweep", a.post_sweep), ("--raw", a.raw), ("--cutout", a.cutout),
+                               ("--transparent", a.transparent), ("--tile", a.tile), ("--maps", a.maps), ("--size", a.size), ("--out", a.out)] if on]
+        if bad:
+            p.error(f"{paint} works on the picture as it is: not with {', '.join(bad)}")
+        a.engine = "klein"
+    elif a.patch_only:
+        p.error("--patch-only goes with --paint-out or --paint-in")
     if a.portrait:
         a.engine = "klein"
     if a.animate_from:
@@ -2661,7 +2696,7 @@ def main():
         return
     if is_klein(a):
         bad = [f for f, on in [("--steer", a.steer), ("--depth", a.depth), ("--control", a.control), ("--init", a.init),
-                               ("--mask", a.mask), ("--tile", a.tile), ("--surface", a.surface), ("--fast", a.fast),
+                               ("--mask", a.mask and not paint), ("--tile", a.tile), ("--surface", a.surface), ("--fast", a.fast),
                                ("--effect", a.effect)] if on]
         if bad:
             p.error(f"--engine klein can't do {', '.join(bad)} (made for SDXL): drop "
@@ -2721,6 +2756,26 @@ def main():
             p.error(f"--palette-from: couldn't read {a.palette_from}: {e}")
         a.palette, a.custom_hex = "Custom", " ".join(hexes)
         print(f"   🎨 palette from {os.path.basename(src)}: {len(hexes)} colours")
+
+    if paint:                            # a marked place painted out of a picture, or something new into it (paintout.py)
+        if a.dry_run or a.print_graph or a.list_servers:
+            p.error(f"{paint} doesn't support --dry-run / --print-graph / --list-servers yet")
+        dest = os.path.abspath(os.path.expanduser(a.output_to)) if a.output_to else os.path.join(OUTPUT, "pixelmon")
+        if not os.path.isdir(dest):
+            if a.output_to and not a.create_dirs:
+                p.error(f"output dir does not exist: {dest}\n  (add --create-dirs to make it)")
+            os.makedirs(dest, exist_ok=True)
+        sys.path.insert(0, _SCRIPT_DIR)
+        import paintout
+        t0 = time.time()
+        try:
+            made = paintout.run(a, dest, slug, sys.modules[__name__])
+        except ValueError as e:
+            p.error(f"{paint}: {e}")
+        print(f"   all done in {time.time() - t0:.1f}s  |  files in {dest}")
+        if not a.no_open:
+            open_file(made[-1][0])
+        return
 
     if a.redo:                           # single frames of a finished strip, painted again (sprites.py)
         strip, _, which = a.redo.rpartition(":")
