@@ -193,7 +193,8 @@ def print_help():
         opt("--pixel-angles F", "EXPERIMENTAL: clean pixel-art edge angles (0 off, ~1.5)", "0"),
         opt("--angle-grid G", "pixel / square / diagonal / isometric / hex / triangle", "pixel"),
         opt("--pixel-size WxH", "exact art pixel size: 1x1, 2x1, 2x2, 4x1 … (fixes huge snapped pixels)", "auto"),
-        opt("--thin-lines N", "1-px outlines: thin dark strokes up to N px (0 off, ~4)", "0"),
+        opt("--thin-lines N", "1-px outlines: thin dark strokes up to N px (0 off, ~4)", "0 / 3 klein"),
+        opt("--thin-dark L", "with --thin-lines: every shade darker than L (0-255) is outline", "0 / 40 klein"),
         opt("--fast", "LCM mode: ~5x faster, slightly softer"),
         opt("--seed N", "lock / repeat a result (re-run a favorite)", "random"),
         opt("--steps N", "refinement steps (more = slower)", "25 / 4 klein"),
@@ -214,6 +215,7 @@ def print_help():
         opt("--print-graph", "print the first job's ComfyUI API graph (JSON) and exit"),
         opt("--smooth MODE", "render -> art pixels: mode / median / none, or cells (grid fitted to the picture)", "mode / cells klein"),
         opt("--filter MODE", "downscale: nearest (crisp) / box (soft)", "nearest"),
+        opt("--keep-painting", "also save the model's full-size painting next to the pixel art"),
         opt("--preview", "also save an enlarged zoomed-in PNG"),
         opt("--view-scale N", "enlarge factor for --preview", "8"),
         opt('--negative "..."', "negative prompt (what to avoid)"),
@@ -652,10 +654,13 @@ def build_graph(a, seed, palette=None, subject=None, server=None):
                               "pixel_angles": a.pixel_angles, "angle_grid": a.angle_grid,
                               "pixel_w": a.px_w, "pixel_h": a.px_h, "thin_lines": a.thin_lines,
                               # only when asked: a box with an older node still renders everything else
+                              **({"thin_dark": a.thin_dark} if a.thin_lines and a.thin_dark else {}),
                               **({"auto_colors": a.colors} if palette == "none" and getattr(a, "colors", 0) else {}),
                               **({"tile": a.tile} if a.tile else {})}}
         g["11"] = {"class_type": "SaveImage",
                    "inputs": {"filename_prefix": prefix + "_sprite", "images": ["10", 0]}}
+        if a.keep_painting:   # the model's own full-size picture, before any pixel step
+            g["13"] = {"class_type": "SaveImage", "inputs": {"filename_prefix": prefix + "_painting", "images": ["8", 0]}}
         if a.preview:  # enlarged zoomed-in copy — opt-in; default saves only the true sprite
             g["12"] = {"class_type": "SaveImage",
                        "inputs": {"filename_prefix": prefix + "_preview", "images": ["10", 1]}}
@@ -2222,9 +2227,14 @@ def main():
                    help="EXPERIMENTAL: redraw region outlines with clean pixel-art angles (integer ratios "
                         "1:1, 2:1, 3:1 … like DRAW's angle snap). F = how much wobble gets straightened, "
                         "0 = off, ~1.5 recommended, >2.5 starts bending shapes. needs opencv on the server")
-    p.add_argument("--thin-lines", dest="thin_lines", type=int, default=0, metavar="N",
+    p.add_argument("--thin-lines", dest="thin_lines", type=int, default=None, metavar="N",
                    help="1-px outlines: thin strokes of the darkest color (up to N px thick) to single-pixel "
-                        "lines; thicker dark areas (shadows, doorways) are kept. 0 = off, ~4 recommended")
+                        "lines; thicker dark areas (shadows, doorways) are kept. 0 = off, ~4 recommended. "
+                        "default: off, but 3 with --engine klein (it draws its outlines 2-3 px thick)")
+    p.add_argument("--thin-dark", dest="thin_dark", type=int, default=None, metavar="L",
+                   help="with --thin-lines: every shade darker than L (0-255) is outline, not only the darkest "
+                        "colour (dark pixels touching near-white, like pupils, are kept). default 40 with --engine klein (its "
+                        "outlines are several near-blacks), else 0")
     p.add_argument("--pixel-size", dest="pixel_size", default=None, metavar="WxH",
                    help="size of one art pixel in output pixels: 1x1, 2x1 (wide, like EGA/CGA low-res), 2x2, 4x1 … "
                         "the art grid = --out / pixel size, and with --snap-pixels the snapper uses that grid "
@@ -2270,6 +2280,9 @@ def main():
                         "its seed under it, to pick a take at a glance")
     p.add_argument("--custom-hex", dest="custom_hex", default="",
                    help='hex codes when --palette Custom, e.g. "#000 #fff #f00"')
+    p.add_argument("--keep-painting", dest="keep_painting", action="store_true",
+                   help="also save the model's full-size painting (*_painting_*.png) next to the pixel art, "
+                        "to shrink or touch up yourself")
     p.add_argument("--preview", action="store_true",
                    help="also save an enlarged, zoomed-in PNG (default: only the true-size sprite)")
     p.add_argument("--view-scale", dest="view_scale", type=int, default=8,
@@ -2670,6 +2683,14 @@ def main():
     if a.colors and (a.palette != "none" or a.palette_from or a.art or a.raw):
         p.error("--colors makes the palette from the picture: not with --palette, --palette-from, --art or --raw")
     a.colors = (32 if is_klein(a) else 0) if a.colors is None else a.colors
+    if a.thin_lines is None:             # klein draws its outlines 2-3 px thick, in several near-blacks
+        a.thin_lines = 3 if is_klein(a) else 0
+    if a.thin_dark is None:
+        a.thin_dark = 40 if is_klein(a) else 0
+    if not 0 <= a.thin_dark <= 255:
+        p.error("--thin-dark must be 0..255")
+    if a.keep_painting and (a.raw or a.art):
+        p.error("--keep-painting: --raw and --art already save the painting itself")
     if a.res is None and not is_klein(a):
         a.res = 1024
     if a.custom_hex:                     # #0af -> #00aaff (older palette nodes only take 6 digits)

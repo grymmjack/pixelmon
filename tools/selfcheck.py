@@ -728,6 +728,35 @@ def main():
     sd = graph("a knight")["10"]["inputs"]
     check("SDXL's defaults stay: mode, despeckle 2, every colour, nothing an older palette node doesn't know",
           (sd["smooth"], sd["despeckle"]) == ("mode", 2) and "auto_colors" not in sd, sd)
+    k0 = graph("a knight", "--engine", "klein", "--thin-lines", "0")["10"]["inputs"]
+    kp = graph("a knight", "--engine", "klein", "--keep-painting")
+    check("klein thins its near-black outlines by default (--thin-lines 0 turns it off); SDXL doesn't",
+          (px["thin_lines"], px.get("thin_dark")) == (3, 40) and k0["thin_lines"] == 0 and "thin_dark" not in k0
+          and sd["thin_lines"] == 0 and "thin_dark" not in sd and {"thin_lines", "thin_dark"} <= pal_inputs, (px, k0))
+    check("--keep-painting saves the model's own picture next to the pixel art",
+          any(v["class_type"] == "SaveImage" and v["inputs"]["images"] == ["8", 0] and "_painting" in v["inputs"]["filename_prefix"]
+              for v in kp.values()) and "_sprite" in kp["11"]["inputs"]["filename_prefix"], sorted(kp))
+    sys.path.insert(0, os.path.join(HERE, "custom_nodes", "pixelart_palette"))
+    import thin_lines as TL
+    pic = np.full((24, 24, 3), 150, np.uint8)
+    pic[4:6, 2:22] = (10, 10, 10)                    # a 2 px stroke in two near-blacks
+    pic[5, 2:22] = (25, 20, 30)
+    pic[12:14, 2:22] = (10, 10, 10)                  # an eyelid, 2 px …
+    pic[14:16, 10:12] = (10, 10, 10)                 # … with a pupil under it, on the white of the eye
+    pic[14:17, 4:10] = pic[14:17, 12:18] = pic[16, 10:12] = (235, 235, 235)
+    thin = np.asarray(TL.thin_lines(Image.fromarray(pic), 3, dark_max=40, keep_by_light=200)).astype(int)
+    dark = thin.sum(2) < 120
+    old = np.asarray(TL.thin_lines(Image.fromarray(pic), 3)).astype(int)
+    check("1-px outlines (near-black mode): a 2-shade stroke becomes 1 px, a pupil on white stays; darkest-colour mode untouched",
+          dark[3:7, 6:18].sum(0).max() == 1 and dark[14:16, 10:12].all()
+          and (old[5, 2:22] == (25, 20, 30)).all(), dark[3:7, 6:18].sum(0))
+    side = np.zeros((24, 24), bool)
+    side[:, :12] = True                               # a cut-out: only the left half is the sprite
+    pic2 = np.full((24, 24, 3), 150, np.uint8)
+    pic2[:, 9:12] = (5, 5, 5)                         # its 3 px outline along the edge
+    e = np.asarray(TL.thin_lines(Image.fromarray(pic2), 3, dark_max=40, inside=side)).astype(int)
+    check("1-px outlines keep a cut-out's silhouette outline, and borrow nothing from outside it",
+          (e[:, 11].sum(1) < 120).all() and not (e[:, :12] == (150, 150, 150)).all(2)[:, 11].any(), e[12, 8:13].tolist())
     said = []
     for extra in (["--tile"], ["--fast"], ["--steer", tmp], ["--effect", "fire"], ["--mesh", "x.png"]):
         err, argv = io.StringIO(), sys.argv
@@ -876,6 +905,12 @@ def main():
         refused = False
     except ValueError:
         refused = True
+    tl = lambda **kw: gui.build_argv({"prompt": "x", "engine": "klein", "palette": "none", **kw})
+    a_auto, a_off, a_keep = tl(thin_lines="0"), tl(thin_lines="off"), tl(thin_lines="3", keep_painting=True)
+    check("GUI form: 1-px outlines auto leaves pixelmon's default, off sends 0; keep the painting",
+          "--thin-lines" not in a_auto and a_off[a_off.index("--thin-lines") + 1] == "0"
+          and a_keep[a_keep.index("--thin-lines") + 1] == "3" and "--keep-painting" in a_keep
+          and "--keep-painting" not in tl(raw=True, keep_painting=True), (a_auto, a_off))
     deep = gui.build_argv({"prompt": "x", "engine": "klein", "palette": "none", "adv": {"maps_depth": True}})
     check("GUI form: layers with a new picture, and maps from depth", "--layers-from" not in argv and refused
           and argv[argv.index("--layers") + 1] == "the knight, the gate" and gui.layers_total(form) == 10

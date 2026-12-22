@@ -23,7 +23,8 @@ presets/<FOLDER>/
   magic fire, an explosion, smoke and sparkles, blink / talk / smoke portrait loops, and
   FLUX.2 klein portraits in the looks of Wasteland, Bard's Tale, the Gold Box games and VGA.
 
-- **KLEIN/** — presets for the FLUX.2 klein engine, each sample the best of 3-4 seeds: story scenes (a bridge
+- **KLEIN/** — presets for the FLUX.2 klein engine. First grymmjack's own five (Klein-*): 2 x 2 and 4 x 4 pixels
+  in VGA colours with no despeckle, and an 80 x 50 ANSI one. Then the rest, each sample the best of 3-4 seeds: story scenes (a bridge
   battle, a tavern, a rainy cyberpunk street, ruins, a harbour, a hangar, an isometric room, a title backdrop),
   old machines (EGA, C64 multicolor, Game Boy, PICO-8), cut-out sprites, icons and props, portraits, two
   🧅 layered pictures (the card is the parallax GIF; the render also gives a .draw file), two with 🗺 maps from

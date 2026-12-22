@@ -428,6 +428,7 @@ class PixelArtPalette:
                 "pixel_angles": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 3.0, "step": 0.25}),
                 "angle_grid": (list(ANGLE_SETS.keys()), {"default": "pixel"}),
                 "thin_lines": ("INT", {"default": 0, "min": 0, "max": 12, "step": 1}),  # 0 = off; max stroke width
+                "thin_dark": ("INT", {"default": 0, "min": 0, "max": 255, "step": 1}),  # thin every shade darker than this, not only the darkest
                 "pixel_w": ("INT", {"default": 0, "min": 0, "max": 32, "step": 1}),   # 0 = auto
                 "pixel_h": ("INT", {"default": 0, "min": 0, "max": 32, "step": 1}),
                 "custom_hex": ("STRING", {"default": "", "multiline": True}),
@@ -575,7 +576,13 @@ class PixelArtPalette:
         # angle snap so the thinned lines then get clean angles too
         thin_w = kw.get("thin_lines", thin_lines_w)
         if thin_w and thin_w > 0:
-            pixels = thin_lines(pixels, max_width=thin_w)
+            inside = None
+            if cut_mask is not None:    # a cut-out keeps its silhouette's outline (cells reduced the mask to this grid)
+                m = np.asarray(_tensor_to_pil(cut_mask).convert("L")) > 127
+                inside = m if m.shape == (pixels.size[1], pixels.size[0]) else None
+            dark = int(kw.get("thin_dark", 0) or 0)
+            # near-black mode keeps dark pixels touching near-white: pupils, the edge of a glint
+            pixels = thin_lines(pixels, max_width=thin_w, dark_max=dark, inside=inside, keep_by_light=200 if dark else 0)
         if pixel_angles > 0:
             pixels = snap_angles(pixels, strength=pixel_angles, angle_set=angle_grid)
 

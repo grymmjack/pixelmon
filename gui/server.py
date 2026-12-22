@@ -395,7 +395,8 @@ def prompt_warnings(p, pm):
              "to ADD them. Say what you want in the prompt; put what you don't want in the negative",
              {"label": "move to negative", "action": "neg_move", "value": negs})
     if re.search(r"\b(1|one|single)[ -]?(px|pixel)\b.*\blines?\b|\bthin (out)?lines?\b|\bthick (out)?lines?\b", subject.lower() + " "
-                 + str(p.get("negative") or "").lower()) and not p.get("thin_lines") and not p.get("art"):
+                 + str(p.get("negative") or "").lower()) and str(p.get("thin_lines") or "0") in ("0", "off") \
+            and str(p.get("engine") or "sdxl") != "klein" and not p.get("art"):
         warn("prompts can't make lines exactly 1 px — the model draws 6–10 px outlines at full size. "
              "“1-px outlines” thins them after rendering", {"label": "1-px outlines on", "action": "set", "field": "thin_lines", "value": 4})
     drop = lambda n: {"label": f"drop “{n}”", "action": "drop_style", "value": n}
@@ -464,7 +465,7 @@ def prompt_warnings(p, pm):
     if str(p.get("dither") or "none") != "none" and float(p.get("dither_amount") or 0) < 0.15:
         warn(f"dither amount {float(p.get('dither_amount') or 0):g} is too small to see", setf("amount → 0.5", "dither_amount", 0.5))
     pa = float(p.get("pixel_angles") or 0)
-    tl = int(p.get("thin_lines") or 0)
+    tl = int(p.get("thin_lines") or 0) if str(p.get("thin_lines") or "") != "off" else 0
     if w and max(w, h) <= 160 and not art:
         # on small sprites/portraits almost every feature (eyes, nose, beard shading) IS a thin stroke
         if tl > 2:
@@ -1443,6 +1444,8 @@ def build_argv(p, steer_dir=None, steer_count=0, init=None, control=None, mask=N
         argv.append("--art")
     elif p.get("raw") and not (mask and init) and not p.get("post_sweep"):   # inpaint / sweeps are pixel-art only
         argv.append("--raw")
+    elif p.get("keep_painting"):
+        argv.append("--keep-painting")
     tile = str(p.get("tile") or "")
     if tile in ("both", "x", "y"):
         argv += ["--tile"] + ([] if tile == "both" else [tile])
@@ -1510,9 +1513,12 @@ def build_argv(p, steer_dir=None, steer_count=0, init=None, control=None, mask=N
             if not re.fullmatch(r"\d{1,2}x\d{1,2}", ps):
                 raise ValueError(f"bad pixel size {ps!r}; use WxH like 2x1")
             argv += ["--pixel-size", ps]
-        tl = num("thin_lines", int, 0, 12)
-        if tl:
-            argv += ["--thin-lines", str(tl)]
+        if str(p.get("thin_lines") or "") == "off":      # "0" is auto: pixelmon's default (on for klein)
+            argv += ["--thin-lines", "0"]
+        else:
+            tl = num("thin_lines", int, 0, 12)
+            if tl:
+                argv += ["--thin-lines", str(tl)]
         pa = num("pixel_angles", float, 0.0, 3.0)
         if pa:
             argv += ["--pixel-angles", f"{pa:g}"]

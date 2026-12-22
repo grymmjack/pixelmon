@@ -972,6 +972,7 @@ dialog.browse[open] { display: grid; grid-template-rows: auto auto auto minmax(0
         <label><input type="checkbox" id="fast"> fast (LCM)<i class="help" data-help="fast">i</i></label>
         <label><input type="checkbox" id="art"> art mode (no pixelation)<i class="help" data-help="artmode">i</i></label>
         <label><input type="checkbox" id="raw"> raw (LoRA only, no pixel step)<i class="help" data-help="rawmode">i</i></label>
+        <label><input type="checkbox" id="keep_painting"> keep the painting too<i class="help" data-help="keeppainting">i</i></label>
         <label title="drop 'game sprite, simple flat colors, solid background' (automatic when Kind = scene background)">
           <input type="checkbox" id="no_sprite_suffix"> no sprite suffix<i class="help" data-help="suffix">i</i></label>
         <label style="white-space:nowrap"><input type="checkbox" id="tile"> seamless tile
@@ -1007,7 +1008,8 @@ dialog.browse[open] { display: grid; grid-template-rows: auto auto auto minmax(0
       <div class="row pxonly">
         <div><label>Despeckle (px, 0 = off)<i class="help" data-help="despeckle">i</i></label><input type="number" id="despeckle" min="0" max="64"></div>
         <div><label>1-px outlines — thin lines up to…<i class="help" data-help="thin">i</i></label>
-          <select id="thin_lines"><option value="0">off</option>
+          <select id="thin_lines"><option value="0">auto (on for klein)</option>
+            <option value="off">off</option>
             <option value="2">2 px thick → 1 px (only the thinnest)</option>
             <option value="3">3 px thick → 1 px</option>
             <option value="4">4 px thick → 1 px (recommended)</option>
@@ -1598,7 +1600,7 @@ const store = {
 
 // ---------------- form state ----------------
 const FIELDS = ["subject", "engine", "in_layers", "layer_things", "layer_fmt", "colors", "lora", "lora_strength", "kind", "genre", "era", "negative", "outW", "outH",
-  "snap_pixels", "snap_method", "transparent", "cutout", "cutout_key", "fit_subject", "color_match", "art", "raw", "no_sprite_suffix", "tile", "tile_axes", "palette", "palette_strength", "dither", "dither_amount", "despeckle", "pixel_angles", "angle_grid", "pixel_size", "thin_lines", "seed", "seedLock",
+  "snap_pixels", "snap_method", "transparent", "cutout", "cutout_key", "fit_subject", "color_match", "art", "raw", "keep_painting", "no_sprite_suffix", "tile", "tile_axes", "palette", "palette_strength", "dither", "dither_amount", "despeckle", "pixel_angles", "angle_grid", "pixel_size", "thin_lines", "seed", "seedLock",
   "n", "name", "steps", "cfg", "fast", "showFull", "exact", "exactPos", "exactNeg", "exactDirty"];
 let activeStyles = new Set();
 
@@ -1627,7 +1629,7 @@ function params(f = readForm()) {
   const out = f.outW && f.outH ? `${f.outW}x${f.outH}` : "";
   return {
     prompt: composedPrompt(f), negative: f.negative.trim(), lora: kleinOn(f) ? "" : f.lora, lora_strength: f.lora_strength,
-    styles: f.styles, out, snap_pixels: f.snap_pixels, snap_method: f.snap_method, fit_subject: f.fit_subject, color_match: f.color_match, transparent: f.transparent, cutout: f.cutout, cutout_key: f.cutout_key, art: f.art, raw: !f.art && f.raw,
+    styles: f.styles, out, snap_pixels: f.snap_pixels, snap_method: f.snap_method, fit_subject: f.fit_subject, color_match: f.color_match, transparent: f.transparent, cutout: f.cutout, cutout_key: f.cutout_key, art: f.art, raw: !f.art && f.raw, keep_painting: !f.art && !f.raw && f.keep_painting,
     no_sprite_suffix: f.no_sprite_suffix, tile: f.tile ? f.tile_axes || "both" : "",
     palette: f.palette, palette_strength: f.palette_strength, dither: f.dither, dither_amount: f.dither_amount, despeckle: f.despeckle,
     pixel_angles: f.pixel_angles, angle_grid: f.angle_grid, pixel_size: f.pixel_size, thin_lines: f.thin_lines,
@@ -1658,6 +1660,7 @@ function cliFor(p) {
   if (klein && p.layers) a.push("--layers", ...(p.layers.things ? [q(p.layers.things)] : []), "--layers-format", p.layers.formats.join(","));
   if (p.art) a.push("--art");
   if (p.raw) a.push("--raw");
+  if (p.keep_painting) a.push("--keep-painting");
   if (p.tile) a.push("--tile", ...(p.tile === "both" ? [] : [p.tile]));
   if (klein) {} else if (p.lora === "(none)") a.push("--no-lora"); else if (p.lora) a.push("--lora", q(p.lora), "--lora-strength", p.lora_strength);
   if (p.exact) a.push("--exact-prompt", ...(klein ? [] : ["--negative", q(p.negative)]));
@@ -1675,7 +1678,7 @@ function cliFor(p) {
     if (+p.pixel_angles > 0) a.push("--pixel-angles", p.pixel_angles);
     if (+p.pixel_angles > 0 && p.angle_grid && p.angle_grid !== "pixel") a.push("--angle-grid", p.angle_grid);
     if (p.pixel_size) a.push("--pixel-size", p.pixel_size);
-    if (+p.thin_lines > 0) a.push("--thin-lines", p.thin_lines);
+    if (p.thin_lines === "off") a.push("--thin-lines", "0"); else if (+p.thin_lines > 0) a.push("--thin-lines", p.thin_lines);
     if (p.snap_pixels) a.push("--snap-pixels", "--snap-method", p.snap_method || "unfake");
     if (p.transparent) a.push("--transparent");
     if (p.fit_subject) a.push("--fit-subject");
@@ -2243,6 +2246,9 @@ const HELP = {
   rawmode: `<span class="tipk">Raw</span>: the same prompt and LoRA as a pixel render, but you get the model's own
     full-resolution picture (e.g. 1024 × 640 for a 320 × 200 canvas) — the LoRA's look with no downscale, palette,
     dither or cleanup. Ignored in art mode.`,
+  keeppainting: `<span class="tipk">Keep the painting too</span>: also saves the model's own full-size picture
+    (e.g. 1280 × 800 for a 320 × 200 klein canvas) next to the pixel art, as <code>*_painting_*.png</code>, to shrink
+    or touch up yourself. Unlike raw, you still get the finished pixel art. Not with art mode or raw.`,
   pstrength: `<span class="tipk">Palette strength</span> (art mode): pulls every color of the painting toward its nearest
     color in the palette, without pixelating. <b>0.4–0.7</b> = the palette's look with smooth shading; <b>1</b> = only
     exact palette colors (a posterized painting you can open in DRAW with the palette). 0 = off.`,
@@ -2363,7 +2369,10 @@ const HELP = {
     2–3 px after downscaling — no prompt can make them exactly 1 px. This thins them afterwards: strokes of the
     darkest color (EGA black) up to the chosen width are skeletonized to connected single-pixel lines, and the freed
     pixels take the surrounding color. Dark areas thicker than that (shadows, doorways, night sky) are kept.
-    Runs before pixel-art angles, so thinned lines get clean angles too.
+    Runs before pixel-art angles, so thinned lines get clean angles too.<br><b>auto</b>: off for SDXL; with klein it's
+    on (up to 3 px), and thins <i>every</i> shade darker than 40/255, not only the darkest, because klein draws
+    its outlines in several near-blacks. It keeps dark pixels that touch near-white (pupils) and a cut-out's
+    outer outline. Pick <b>off</b> to keep klein's lines as drawn.
     <ul><li>The result is <b>always 1 px</b>. The number is the <b>thickest line that still gets thinned</b> —
     so a <b>bigger</b> number means <b>more</b> 1-px lines. Lines thicker than it are left alone.</li>
     <li>Only the <b>darkest color</b> counts as line color. In 4-color palettes (Game Boy, CGA) the next-darkest
@@ -3807,7 +3816,7 @@ const loraName = p => p.engine === "klein" && !p.lora ? "FLUX.2 klein" : (p.lora
 const CLI_FLAGS = { engine: "--engine", in_layers: "--layers", layer_things: "--layers", layer_fmt: "--layers-format", colors: "--colors", lora: "--lora", lora_strength: "--lora-strength", negative: "--negative", seed: "--seed", n: "--number",
   name: "--name", steps: "--steps", cfg: "--cfg", outPreset: "--out", outW: "--out", outH: "--out", snap_pixels: "--snap-pixels",
   snap_method: "--snap-method", transparent: "--transparent", cutout: "--cutout", cutout_key: "--cutout-key", fit_subject: "--fit-subject",
-  fast: "--fast", art: "--art", raw: "--raw", no_sprite_suffix: "--no-sprite-suffix", tile: "--tile", tile_axes: "--tile",
+  fast: "--fast", art: "--art", raw: "--raw", keep_painting: "--keep-painting", no_sprite_suffix: "--no-sprite-suffix", tile: "--tile", tile_axes: "--tile",
   pixel_size: "--pixel-size", palette: "--palette", color_match: "--color-match", palette_strength: "--palette-strength",
   ditherChips: "--dither", dither_amount: "--dither-amount", despeckle: "--despeckle", thin_lines: "--thin-lines",
   pixel_angles: "--pixel-angles", gridChips: "--angle-grid", styles: "--style", exact: "--exact-prompt",
@@ -7729,7 +7738,7 @@ async function init() {
   if (saved && !store.get("defaults.v2", false)) { saved.showFull = true; store.set("defaults.v2", true); }   // new default, once
   FORM_DEFAULTS = { subject: "", engine: "sdxl", in_layers: false, layer_things: "", layer_fmt: "draw", colors: "", lora: ordered[0], lora_strength: 0.8, kind: "scene background", genre: "",
     era: "1980s DOS game", negative: META.default_negative, outW: 320, outH: 200, snap_pixels: false, snap_method: "unfake", transparent: false, cutout: false, cutout_key: false, fit_subject: false, color_match: "oklab",
-    art: false, raw: false, no_sprite_suffix: false, tile: false, tile_axes: "both", palette: "EGA", palette_strength: 0.6, dither: "none", dither_amount: 0.5, despeckle: 2, pixel_angles: 0, angle_grid: "pixel", pixel_size: "", thin_lines: "0", seed: "",
+    art: false, raw: false, keep_painting: false, no_sprite_suffix: false, tile: false, tile_axes: "both", palette: "EGA", palette_strength: 0.6, dither: "none", dither_amount: 0.5, despeckle: 2, pixel_angles: 0, angle_grid: "pixel", pixel_size: "", thin_lines: "0", seed: "",
     seedLock: false, n: 1, name: "", steps: "", cfg: "", fast: false, showFull: true, exact: false, exactPos: "", exactNeg: "", exactDirty: false, styles: [] };
   writeForm(Object.assign({}, FORM_DEFAULTS, saved || {}));
   if (!saved) applyPreset();

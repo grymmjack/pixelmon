@@ -93,7 +93,7 @@ pixelmon "a knight" --palette PICO-8 --size 32 --transparent
   walls, floors, ceilings that tile; doors, paintings, posters, banners, stained glass),
   **GAME TEXTURES HD** (512 px tiling materials with height / normal / rough / AO maps) and
   **GAME ANIMATION** (🎞 Animate presets: platformer heroes and enemies, 4-way RPG walkers, an 8-way
-  turnaround, fire / explosion / smoke / sparkle effects, portraits that blink, talk and smoke), and **KLEIN** (31 presets
+  turnaround, fire / explosion / smoke / sparkle effects, portraits that blink, talk and smoke), and **KLEIN** (36 presets
   for the FLUX.2 klein engine: scenes, old machines, sprites, icons, portraits, layers, maps, characters that move);
   import/export as `.zip`.
 - **Gallery** with search, filter chips, ★ ratings, **Load** / **Again**, and backups;
@@ -312,6 +312,7 @@ pixelmon --list-palettes            # available palettes
 Output PNGs land in `~/ComfyUI/output/pixelmon/`:
 - `*_sprite_*.png` — the **true-size** sprite (e.g. real 128×128) — your game asset
 - `*_preview_*.png` — an **enlarged** copy to eyeball easily — only with `--preview`
+- `*_painting_*.png` — the model's own **full-size** picture, before any pixel step — only with `--keep-painting`
 
 The seed is in every filename, so to make a full-quality version of a fast draft
 you liked, just re-run that seed:
@@ -453,6 +454,7 @@ Run `pixelmon --help` for the full, colorized list. The essentials:
 | `--blender CMD` | how to run Blender (3D) | `$PIXELMON_BLENDER`, `blender`, the `org.blender.Blender` flatpak, or a usual install folder |
 | `--tile [x\|y]` | **seamless tileable texture**: the model and VAE wrap at the edges (circular padding) and the pixel pass filters across them, so the result repeats with no seam (both axes, or just `x` / `y`). Drops the sprite wording and adds an edge/object negative. Also saves a 3×3 `_tiled_` preview for checking seams. Needs the updated `pixelart_palette` nodes on the render server | off |
 | `--preview` | also save an enlarged, zoomed-in PNG (else only the true-size sprite) | off |
+| `--keep-painting` | also save the model's full-size painting (`*_painting_*.png`) next to the pixel art, to shrink or touch up yourself | off |
 | `--output-to DIR` / `--move-to-dirs` / `--create-dirs` | where finished files go — see [Batches](#batches--organizing-output) | — |
 | `--dither [NAME]` | dither between palette colors: `bayer2/4/8/16`, `clustered`, `floyd-steinberg`, `jarvis`, `stucki`, `burkes`, `sierra`, `sierra2`, `sierra-lite`, `atkinson` (bare = floyd-steinberg) | off |
 | `--dither-amount F` | dither strength 0..1 | `0.75` |
@@ -492,6 +494,17 @@ Klein paints the *look* of pixels, in blocks that drift off any fixed grid. So i
 the grid's lines move onto the edges it really drew and each cell takes its main colour. With no `--palette` the
 picture is then drawn in its own 32 best colours (`--colors 16` suits small sprites, 48–64 rich scenes). Both work
 with SDXL too. They need this version's `custom_nodes/pixelart_palette` on the render box.
+
+Klein also draws its outlines 2–3 px thick, in several near-blacks, so with klein **1-px outlines are on by default**:
+every shade darker than 40/255 (`--thin-dark`) is thinned as outline, strokes up to 3 px (`--thin-lines`). Dark
+pixels touching near-white (pupils, the edge of a glint) and a cut-out's outer outline are kept; dark areas thicker
+than 3 px (shadows) are left alone. On a 320×200 scene that about doubles the 1-px outline runs. `--thin-lines 0`
+keeps klein's lines as it drew them. This only tidies what klein drew: lines that are 1 px from the start would
+need a klein LoRA trained on true 1:1 pixel art.
+
+Painting at the canvas's own size (`--res 320`) doesn't give finer pixels: klein works in 16 × 16 blocks and was
+trained near a megapixel, so it smudges the details and leaves parts unpainted. To shrink it yourself, take the
+painting: `--raw` (the painting only) or `--keep-painting` (the painting *and* the pixel art).
 
 ### Style guides (`--style`)
 
@@ -1332,7 +1345,8 @@ OPTIONS
   --pixel-angles F    EXPERIMENTAL: clean pixel-art edge angles (0 off, ~1.5)  [0]
   --angle-grid G      pixel / square / diagonal / isometric / hex / triangle  [pixel]
   --pixel-size WxH    exact art pixel size: 1x1, 2x1, 2x2, 4x1 … (fixes huge snapped pixels)  [auto]
-  --thin-lines N      1-px outlines: thin dark strokes up to N px (0 off, ~4)  [0]
+  --thin-lines N      1-px outlines: thin dark strokes up to N px (0 off, ~4)  [0 / 3 klein]
+  --thin-dark L       with --thin-lines: every shade darker than L (0-255) is outline  [0 / 40 klein]
   --fast              LCM mode: ~5x faster, slightly softer
   --seed N            lock / repeat a result (re-run a favorite)  [random]
   --steps N           refinement steps (more = slower)  [25 / 4 klein]
@@ -1447,8 +1461,9 @@ is done, so none of it changes what gets drawn:
 3. **palette** lock — perceptual (redmean) color matching to a palette, optionally with
    **dithering** (Bayer, clustered or error diffusion) done in palette space.
 4. **despeckle** — stray single-color islands of ≤ N px take their surroundings' color.
-5. **1-px outlines** (`--thin-lines`) — strokes of the darkest color are skeletonized to
-   single-pixel lines; wider dark areas are kept.
+5. **1-px outlines** (`--thin-lines`) — strokes of the darkest color (with `--thin-dark L`, of every
+   shade darker than L) are skeletonized to single-pixel lines; wider dark areas are kept. On by default
+   with klein.
 6. **pixel-art angles** (`--pixel-angles`, `--angle-grid`) — region edges are redrawn
    along clean integer-ratio angles (1:1, 2:1, 3:1 …, as in DRAW).
 7. **transparent** (optional) — border flood-fill removes the background (hard 1-bit alpha).
