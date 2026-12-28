@@ -2,87 +2,161 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>pixelmon for friends</title>
 <style>
-:root{color-scheme:dark;--bg:#121216;--panel:#1d1d26;--line:#3d3d4c;--ink:#ececf4;--dim:#a9a9ba;--cy:#5ff;--mg:#f5f}
+:root{color-scheme:dark;--bg:#121216;--panel:#1b1b22;--field:#25252f;--line:#3d3d4c;--ink:#ececf4;--dim:#a9a9ba;--cy:#5ff;--mg:#f5f}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
-main,#login{max-width:1180px;margin:auto;padding:28px 18px}
-h1{font:700 34px/1.05 ui-monospace,monospace;margin:0 0 6px;color:var(--cy)}h2{font-size:20px;margin:0 0 12px}
-p{margin:0 0 16px;color:var(--dim);max-width:65ch}a{color:var(--cy)}
-#login{max-width:420px;padding-top:16vh}
-main{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:36px}
-label{display:block;font-weight:600;margin:14px 0 5px}small{color:var(--dim);font-size:14px;font-weight:400}
-input,textarea,select,button{width:100%;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-height:44px}
-textarea{resize:vertical;display:block}:focus-visible{outline:2px solid var(--mg);outline-offset:2px}
-button{background:var(--cy);color:#08080c;border:0;font-weight:700;margin-top:18px;cursor:pointer}button:disabled{opacity:.5}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.err{color:#ff8a8a;min-height:24px;margin:10px 0 0}
-details{margin-top:14px;color:var(--dim)}summary{cursor:pointer;color:var(--ink)}code{color:var(--mg)}li{margin:5px 0}
-#wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:18px;align-items:start}
-figure{margin:0;background:var(--panel);border-radius:6px;overflow:hidden}
-.pic{background:#08080c;aspect-ratio:1;display:grid;place-items:center;color:var(--dim);text-align:center;padding:10px}
-.pic img{width:100%;height:100%;object-fit:contain;display:block}.pixel img{image-rendering:pixelated}.pics img{max-height:80vh}
-.wide{grid-column:1/-1}.pics{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px;background:#08080c}.pics .pic{aspect-ratio:auto;padding:0;min-height:120px}
-.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{width:auto;margin:0;background:var(--panel);color:var(--ink);border:1px solid var(--line);font-weight:500}.chips button[aria-pressed=true]{border-color:var(--cy);color:var(--cy)}
-figcaption{padding:10px 12px;font-size:14px;overflow-wrap:anywhere}figcaption div{display:flex;gap:16px;margin-top:6px}
-figcaption button{all:unset;color:var(--cy);cursor:pointer;text-decoration:underline}
-@media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+h1{font:700 30px/1.05 ui-monospace,monospace;margin:0;color:var(--cy)}
+h2{font-size:16px;margin:0 0 10px;display:flex;justify-content:space-between;gap:10px;align-items:baseline}h2 span{color:var(--cy);font-weight:500;font-size:14px;text-align:right}
+p{margin:0 0 12px;color:var(--dim);max-width:65ch}a{color:var(--cy)}small,.hint{color:var(--dim);font-size:13px;font-weight:400}
+:focus-visible{outline:2px solid var(--mg);outline-offset:2px}
+label{display:block;font-weight:600;margin:12px 0 4px}
+input,textarea,select{width:100%;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:9px 11px;min-height:42px}
+input[type=range]{padding:0;min-height:28px;accent-color:var(--cy)}input[type=checkbox]{width:18px;min-height:18px;height:18px;margin:0;accent-color:var(--cy);flex:none}
+textarea{resize:vertical;display:block}
+button{font:inherit;color:inherit;cursor:pointer;background:var(--field);border:1px solid var(--line);border-radius:6px;min-height:42px;padding:8px 12px}
+button:hover{border-color:var(--dim)}button[aria-pressed=true],button[aria-selected=true]{border-color:var(--cy);box-shadow:inset 0 0 0 1px var(--cy)}
+.go{width:100%;background:var(--cy);color:#08080c;border:0;font-weight:700;font-size:17px;min-height:50px;margin-top:12px}.go:disabled{opacity:.5}
+.err{color:#ff8a8a;margin-top:8px}.err:empty{display:none}
+#login{max-width:420px;margin:auto;padding:16vh 18px 0}#login p{margin-top:10px}
+main{max-width:1500px;margin:auto;padding:20px 18px 60px;display:grid;gap:20px;grid-template-columns:minmax(0,430px) minmax(0,1fr);grid-template-areas:"note note" "ask panel" "opts panel";grid-template-rows:auto auto 1fr}
+#note{grid-area:note;background:#2a1d2f;border:1px solid var(--mg);border-radius:8px;padding:11px 14px;overflow-wrap:anywhere}
+#ask{grid-area:ask}#opts{grid-area:opts;display:grid;gap:14px;align-content:start}#panel{grid-area:panel}
+.box{background:var(--panel);border-radius:8px;padding:14px}
+#now{margin-top:10px;color:var(--dim);font-size:14px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}
+.checks{display:grid;gap:10px;margin-top:12px}.checks label{display:flex;gap:9px;align-items:center;margin:0;font-weight:400}
+.scroll{max-height:268px;overflow:auto;padding:2px;margin:-2px;scrollbar-color:var(--line) transparent}
+.sizes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.sizes button{display:grid;justify-items:center;align-content:end;gap:5px;padding:8px 4px;font-size:13px;line-height:1.2}
+.sizes i{display:block;border:2px solid var(--dim);border-radius:2px}.sizes [aria-pressed=true] i{border-color:var(--cy)}.sizes small{font-size:12px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.tiles button{padding:0;overflow:hidden;font-size:12px;line-height:1.2;min-height:0}
+.tiles img,.tiles i{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#08080c}.tiles span{display:block;padding:5px 3px}
+.pals{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pals button{padding:0;overflow:hidden;text-align:left;font-size:12px;min-height:0}
+.pals i{display:flex;height:26px}.pals b{flex:1}.pals span{display:block;padding:4px 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dith{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.dith button{padding:0;overflow:hidden;font-size:12px;min-height:0}.dith img{display:block;width:100%;height:24px;object-fit:cover;image-rendering:pixelated}.dith span{display:block;padding:4px}
+summary{cursor:pointer;font-weight:600}details .hint{margin:8px 0 0}
+.tabs{display:flex;gap:8px;margin-bottom:14px}.tabs button{font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.chips button{min-height:36px;padding:5px 12px}
+#looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+#looks.big{grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
+#looks button{padding:0;overflow:hidden;text-align:left;background:var(--panel);display:flex;flex-direction:column}
+#looks img{display:block;width:100%;aspect-ratio:16/10;object-fit:contain;background:#08080c}#looks.big img{aspect-ratio:16/9;object-fit:cover}#looks .crisp{image-rendering:pixelated;object-fit:contain!important}
+#looks span{display:block;padding:9px 11px}#looks small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding:0}
+#wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px;align-items:start}
+figure{margin:0;background:var(--panel);border-radius:8px;overflow:hidden}.wide{grid-column:1/-1}
+.pics{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px;background:var(--bg)}.pics>div{background:var(--panel)}
+.pics img{display:block;width:100%;max-height:78vh;object-fit:contain;background:#08080c}.pixel img{image-rendering:pixelated}
+.wait{background:#08080c;aspect-ratio:16/10;display:grid;place-items:center;color:var(--dim);text-align:center;padding:12px}
+.row{display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 12px}.row button{all:unset;cursor:pointer;color:var(--cy);text-decoration:underline}.row button:focus-visible{outline:2px solid var(--mg)}
+figcaption{padding:10px 12px 12px;overflow-wrap:anywhere}figcaption .row{padding:6px 0 0}
+#from{display:flex;gap:12px;align-items:center;margin-top:12px;border:1px solid var(--mg);border-radius:8px;padding:10px}#from img{width:84px;height:64px;object-fit:cover;border-radius:4px}#from div{flex:1}
+code{color:var(--mg)}li{margin:5px 0}ul{padding-left:20px;color:var(--dim)}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"note" "ask" "panel" "opts";grid-template-rows:none}#lookBox{max-height:70vh;overflow:auto}#looks,#looks.big{grid-template-columns:1fr 1fr;gap:10px}.tiles{grid-template-columns:repeat(4,1fr)}}
 </style></head><body>
+<p id="ready" style="text-align:center;padding:30vh 18px 0;max-width:none">Getting pixelmon ready…</p>
 <form id="login" hidden><h1>pixelmon</h1><p>Type what you want to see and get art back. Ask your friend for the password.</p>
-<label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required><button>Sign in</button><div class="err" id="loginErr" role="alert"></div></form>
-<main id="app" hidden><section><h1>pixelmon</h1><p>Made on a friend's own computer, and they look at each request first, so it can take a while. Come back in this browser to find your pictures. <a href="https://github.com/grymmjack/pixelmon" rel="noopener">What's pixelmon?</a></p>
-<form id="form"><label for="prompt">What should it draw?</label>
-<textarea id="prompt" rows="4" maxlength="800" required placeholder="a stern dwarf with a braided red beard and a horned helmet"></textarea>
-<label id="startL">Start from</label><div class="chips" id="start" role="group" aria-labelledby="startL"></div>
-<div class="two"><div><label for="kind">Kind</label><select id="kind"><option value="art">Digital art</option><option value="pixel">Pixel art</option></select></div>
-<div><label for="takes">How many</label><select id="takes"></select></div></div>
-<label for="shape">Size</label><select id="shape"></select>
-<label for="style">Style</label><select id="style"></select>
-<div class="two"><div><label for="palette">Colors</label><select id="palette"></select></div>
-<div id="strengthBox"><label for="strength">Color pull</label><select id="strength"></select></div>
-<div id="ditherBox"><label for="dither">Dithering</label><select id="dither"></select></div></div>
-<label for="engine">Engine</label><select id="engine"></select>
-<div id="negBox"><label for="negative">Leave out <small>(negative prompt)</small></label><input id="negative" maxlength="400" placeholder="trees, (text:1.4)"></div>
-<details><summary>More options</summary><label for="frame">Framing</label><select id="frame"></select>
-<div id="cfgBox"><label for="cfg">Follow my words</label><select id="cfg"></select></div>
-<label for="seed">Seed <small>(same seed and settings, same picture)</small></label><input id="seed" inputmode="numeric" pattern="[0-9]{0,9}" maxlength="9" placeholder="empty = a new one each time"></details>
-<button id="go">Ask for it</button><div class="err" id="err" role="alert"></div></form>
-<details><summary>Prompt tips</summary><ul><li>Put the most important thing first.</li><li>Klein likes plain sentences. Say who is on the left, in the middle and on the right.</li><li>SDXL likes short phrases with commas. <code>(castle:1.3)</code> makes the castle count more, <code>(castle:0.7)</code> less. Stay under 1.5.</li><li>Don't write "no trees" in the prompt. With SDXL, put <code>trees</code> under Leave out.</li><li>Describe one moment you could take a photo of. "The player explores and later it gets closer" is a story, not a picture.</li><li>Size goes in the Size box, not in the prompt. Big pictures are painted smaller, then enlarged.</li></ul></details>
-<details><summary>Who can see this?</summary><p>Other friends can't see your pictures here. The person who runs this can see your prompts and pictures.</p></details></section>
-<section><h2>Your pictures</h2><p id="empty">Nothing yet. Your first one will show up here.</p><div id="wall"></div></section></main>
+<label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required><button class="go">Sign in</button><div class="err" id="loginErr" role="alert"></div></form>
+<main id="app" hidden>
+<div id="note" role="status" hidden></div>
+<section id="ask"><form id="form"><h1>pixelmon</h1>
+<label for="prompt">What should it draw?</label><textarea id="prompt" rows="4" maxlength="1200" required placeholder="a stern dwarf with a braided red beard and a horned helmet"></textarea>
+<div id="from" hidden><img alt="" id="fromPic"><div><b>Changing this picture</b><label for="denoise" class="hint" style="margin:4px 0 0">How much: <span id="denoiseV"></span></label><input type="range" id="denoise" data-k="denoise" min="0.2" max="0.9" step="0.05"></div><button type="button" id="unfrom">Stop</button></div>
+<div id="now"></div><button class="go" id="go">Ask for it</button><div class="err" id="err" role="alert"></div></form></section>
+
+<section id="panel"><div class="tabs" role="tablist"><button role="tab" id="tabLooks" aria-controls="lookBox">Pick a look</button><button role="tab" id="tabWall" aria-controls="wallBox">Your pictures</button></div>
+<div id="lookBox"><div class="chips" id="groups"></div><div id="looks"></div></div>
+<div id="wallBox" hidden><p id="empty">Nothing yet. Pick a look, say what to draw, and your pictures show up here.</p><div id="wall"></div></div></section>
+
+<section id="opts">
+<div class="box"><div class="seg" id="art"><button type="button" data-v="1">Digital art</button><button type="button" data-v="">Pixel art</button></div>
+<h2 style="margin-top:16px">Size <span id="sizeV"></span></h2><div class="sizes" id="sizes"></div>
+<div class="two"><div><label for="outW">Width</label><input type="number" id="outW" data-k="outW" min="16"></div><div><label for="outH">Height</label><input type="number" id="outH" data-k="outH" min="16"></div></div>
+<h2 style="margin-top:16px">How many</h2><div class="seg" id="n"><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button></div></div>
+<div class="box"><h2>Style <span id="styleV"></span></h2><div class="scroll"><div class="tiles" id="styles"></div></div><p class="hint" style="margin:8px 0 0">Mix up to 3. Each sample is the same castle.</p></div>
+<div class="box"><h2>Colors <span id="palV"></span></h2><div class="scroll"><div class="pals" id="pals"></div></div>
+<div id="strengthBox"><label for="palette_strength">How strongly <small id="palette_strengthV"></small></label><input type="range" id="palette_strength" data-k="palette_strength" min="0.1" max="1" step="0.05"></div></div>
+<div class="box" id="ditherBox"><h2>Dithering <span id="ditherV"></span></h2><div class="dith" id="dithers"></div>
+<div id="amountBox"><label for="dither_amount">Amount <small id="dither_amountV"></small></label><input type="range" id="dither_amount" data-k="dither_amount" min="0.1" max="1" step="0.05"></div></div>
+<div class="box"><h2>Options</h2><div class="checks" style="margin:0">
+<label class="px"><input type="checkbox" data-k="transparent"> See-through background</label>
+<label class="px"><input type="checkbox" data-k="fit_subject"> Fill the frame with the subject</label>
+<label class="px"><input type="checkbox" data-k="no_sprite_suffix"> It's a scene, not a single sprite</label>
+<label class="px"><input type="checkbox" data-k="snap_pixels"> Extra crisp pixels</label>
+<label class="sd"><input type="checkbox" data-k="tile"> Seamless, repeats like wallpaper</label></div>
+<div class="sd"><label for="negative">Leave out</label><input id="negative" data-k="negative" maxlength="500" placeholder="trees, (text:1.4)"></div></div>
+<details class="box"><summary>Fine tuning</summary>
+<label for="engine">Engine</label><select id="engine" data-k="engine"><option value="klein">Klein: write a sentence, it follows best</option><option value="sdxl">SDXL: phrases, (weights:1.3), every option</option></select>
+<div class="sd px"><div class="two"><div><label for="lora">LoRA <small>(trained look)</small></label><select id="lora" data-k="lora"></select></div><div><label for="lora_strength">LoRA strength</label><input type="number" id="lora_strength" data-k="lora_strength" min="0" max="2" step="0.05"></div></div></div>
+<div class="px"><div class="two"><div><label for="kind">Kind</label><select id="kind" data-k="kind"></select></div><div><label for="era">Era</label><select id="era" data-k="era"></select></div></div><label for="genre">Genre</label><select id="genre" data-k="genre"></select></div>
+<div class="two"><div><label for="seed">Seed</label><input type="number" id="seed" data-k="seed" min="0" max="2147483647" placeholder="new each time"></div><div><label for="steps">Steps</label><input type="number" id="steps" data-k="steps" min="1" max="50" placeholder="auto"></div></div>
+<p class="hint">Same seed and same settings make the same picture.</p>
+<div class="sd"><div class="two"><div><label for="cfg">Follow my words <small>(CFG)</small></label><input type="number" id="cfg" data-k="cfg" min="1" max="20" step="0.5" placeholder="7"></div><div><label for="base">Model</label><select id="base" data-k="base"></select></div></div>
+<div class="two"><div><label for="sampler">Sampler</label><select id="sampler" data-k="sampler"></select></div><div><label for="scheduler">Scheduler</label><select id="scheduler" data-k="scheduler"></select></div></div></div>
+<div class="px"><div class="two"><div><label for="pixel_size">Pixel shape</label><select id="pixel_size" data-k="pixel_size"></select></div><div><label for="thin_lines">Thin outlines</label><select id="thin_lines" data-k="thin_lines"></select></div></div>
+<div class="two"><div><label for="colors">Own colors, up to</label><input type="number" id="colors" data-k="colors" min="0" max="256" placeholder="auto"></div><div><label for="despeckle">Remove specks</label><input type="number" id="despeckle" data-k="despeckle" min="0" max="64" placeholder="auto"></div></div>
+<div class="two"><div><label for="pixel_angles">Clean angles <small id="pixel_anglesV"></small></label><input type="range" id="pixel_angles" data-k="pixel_angles" min="0" max="3" step="0.25"></div><div><label for="angle_grid">Angle grid</label><select id="angle_grid" data-k="angle_grid"></select></div></div></div></details>
+<details class="box"><summary>Prompt tips</summary><ul><li>Put the most important thing first.</li><li>Describe one moment you could take a photo of, not a story.</li><li>Klein likes plain sentences: say who is on the left, in the middle and on the right.</li><li>SDXL likes short phrases with commas. <code>(castle:1.3)</code> makes the castle count more, <code>(castle:0.7)</code> less.</li><li>Don't write "no trees". With SDXL, put <code>trees</code> under Leave out.</li><li>Big pictures are painted at about 1024 pixels, then enlarged.</li></ul></details>
+<details class="box"><summary>Who can see this?</summary><p style="margin:8px 0 0">Other friends can't see your pictures here. The person who runs this sees your prompts and pictures, and looks at each request first. Come back in this same browser to find your pictures. <a href="https://github.com/grymmjack/pixelmon" rel="noopener">What's pixelmon?</a></p></details>
+</section></main>
 <script>{
-const $=i=>document.getElementById(i),el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e}
-let timer,last=''
+const $=i=>document.getElementById(i),all=(q,r=document)=>[...r.querySelectorAll(q)],el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e}
+let O,S,timer,last='',group='Start here',look='',sample=''
 const api=async(u,b)=>{let r;try{r=await fetch(u,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{})}catch{throw Error("can't reach pixelmon, it may be switched off")}
  const d=await r.json().catch(()=>({error:'pixelmon may be switched off'}));if(r.status===401)show(false);if(!r.ok)throw Error(d.error);return d}
-const show=on=>{$('app').hidden=!on;$('login').hidden=on;if(!on)clearTimeout(timer)}
-const F=['kind','prompt','negative','shape','style','frame','palette','strength','dither','engine','cfg','takes','seed']
-const BASE={negative:'',style:'',frame:'',palette:'none',strength:'0.6',dither:'none',cfg:'7',takes:'1',seed:''}
-const START={'Ink noir':{kind:'art',shape:'4k',style:'mignola',palette:'INK',engine:'sdxl',takes:'4'},'Gothic painting':{kind:'art',shape:'4k',style:'painterly',engine:'sdxl',takes:'4'},
- 'Digital art':{kind:'art',shape:'4k',engine:'klein',takes:'2'},'Game sprite':{kind:'pixel',shape:'bigsprite',engine:'klein',takes:'2'},'VGA scene':{kind:'pixel',shape:'bigscene',palette:'VGA',engine:'klein',takes:'2'}}
-let O
-const fill=(k,o,keep)=>{const v=$(k).value;$(k).replaceChildren(...Object.entries(o).map(([value,textContent])=>el('option',{value,textContent})));if(keep&&v in o)$(k).value=v}
-const sync=()=>{const art=$('kind').value==='art',sdxl=$('engine').value==='sdxl';fill('shape',O.shape[$('kind').value],true);fill('style',O.style[$('kind').value],true)
- $('strengthBox').hidden=!art||$('palette').value==='none';$('ditherBox').hidden=art;$('negBox').hidden=$('cfgBox').hidden=!sdxl}
-const set=v=>{v={...BASE,...v};$('kind').value=v.kind;sync();for(const k of F)if(k in v)$(k).value=v[k];sync()}
-const mark=n=>{for(const b of $('start').children)b.setAttribute('aria-pressed',b.textContent===n)}
-const options=async()=>{if(O)return;O=await api('/api/options');O.palette=Object.fromEntries(O.palette.map(p=>[p,p==='none'?'Its own':p]))
- for(const k of['frame','palette','strength','dither','engine','cfg','takes'])fill(k,O[k])
- $('start').replaceChildren(...Object.entries(START).map(([n,v])=>el('button',{type:'button',textContent:n,onclick(){set(v);mark(n)}})));set(START['Ink noir']);mark('Ink noir')}
-$('kind').onchange=()=>{$('engine').value=$('kind').value==='art'?'sdxl':'klein';sync()}
-$('engine').onchange=$('palette').onchange=sync
-$('form').addEventListener('change',e=>{if(e.target.id!=='prompt')mark('')})
-const card=j=>{const n=j.pics.length,box=el('div',{className:(n?'pics ':'pic ')+j.kind})
- for(const i of j.pics)box.append(el('a',{className:'pic',href:`/art/${j.id}-${i}.png`,target:'_blank',title:'Open full size'},el('img',{src:`/art/${j.id}-${i}-small`,alt:j.prompt,loading:'lazy'})))
- if(!n)box.textContent={asked:'Asked. Waiting for your friend to say yes',waiting:'In line to be drawn',drawing:'Drawing…',review:'Drawn. Your friend is having a look first',declined:'Not this one, try another idea'}[j.state]||j.error
- const row=el('div',{},el('button',{type:'button',textContent:'Use again',onclick(){const{prompt,...v}=j;set(v);$('prompt').value=prompt;mark('');$('prompt').focus()}}))
- for(const i of j.pics)row.append(el('a',{href:`/art/${j.id}-${i}.png`,download:`pixelmon-${j.id}-${i+1}.png`,textContent:n>1?`Download ${i+1}`:'Download'}))
- row.style.flexWrap='wrap'
- return el('figure',{className:n&&j.kind==='art'||n>1?'wide':''},box,el('figcaption',{},j.prompt,row))}
-const poll=async()=>{clearTimeout(timer);let wait=15000;try{const js=await api('/api/jobs');await options();show(true);const s=JSON.stringify(js)
- if(s!==last){last=s;$('wall').replaceChildren(...js.map(card));$('empty').hidden=!!js.length}
+const show=on=>{$('app').hidden=!on;$('login').hidden=on;$('ready').hidden=true;if(!on)clearTimeout(timer)}
+const tab=w=>{$('wallBox').hidden=!w;$('lookBox').hidden=w;$('tabWall').setAttribute('aria-selected',w);$('tabLooks').setAttribute('aria-selected',!w)}
+$('tabLooks').onclick=()=>tab(false);$('tabWall').onclick=()=>tab(true)
+const press=(box,f)=>{for(const b of $(box).children)b.setAttribute('aria-pressed',f(b.dataset.v))}
+const palName=p=>p==='none'?'Its own':p,pct=v=>Math.round(v*100)+'%'
+// S holds every setting; draw() makes the page match it
+const draw=()=>{const sdxl=S.engine==='sdxl'||!!S.from
+ press('art',v=>!!v===S.art);press('n',v=>+v===S.n);press('styles',v=>S.styles.includes(v));press('pals',v=>v===S.palette);press('dithers',v=>v===S.dither)
+ if($('sizes').dataset.art!==String(S.art)){$('sizes').dataset.art=S.art;$('sizes').replaceChildren(...O.sizes[S.art?'art':'pixel'].map(([n,w,h])=>{const k=30/Math.max(w,h),i=el('i');i.style.width=w*k+'px';i.style.height=h*k+'px'
+  const b=el('button',{type:'button',onclick(){S.outW=w;S.outH=h;touched()}},i,n,el('small',{textContent:`${w}×${h}`}));b.dataset.v=w+'x'+h;return b}))}
+ press('sizes',v=>v===S.outW+'x'+S.outH)
+ for(const e of all('[data-k]')){const v=S[e.dataset.k];if(e.type==='checkbox')e.checked=v;else if(e!==document.activeElement||e.type==='range')e.value=v}
+ for(const e of all('.px'))e.hidden=S.art;for(const e of all('.sd'))e.hidden=!sdxl||(e.classList.contains('px')&&S.art)
+ $('outW').max=$('outH').max=S.art?3840:1024
+ $('ditherBox').hidden=S.art&&S.palette==='none';$('strengthBox').hidden=!S.art||S.palette==='none';$('amountBox').hidden=S.dither==='none'
+ $('sizeV').textContent=`${S.outW} × ${S.outH}`;const sn=S.styles.map(s=>O.styles.find(x=>x.id===s).name).join(' + ');$('styleV').textContent=sn||'None';$('palV').textContent=palName(S.palette);$('ditherV').textContent=S.dither
+ for(const k of['palette_strength','dither_amount','denoise'])$(k+'V').textContent=pct(S[k]);$('pixel_anglesV').textContent=+S.pixel_angles?S.pixel_angles:'off'
+ $('from').hidden=!S.from;if(S.from)$('fromPic').src=`/art/${S.from}-small`
+ const L=O.presets.find(p=>p.id===look);for(const b of $('looks').children)b.setAttribute('aria-pressed',b.dataset.v===look)
+ $('now').textContent=[L&&L.name,S.art?'digital art':'pixel art',`${S.outW} × ${S.outH}`,sn,S.palette!=='none'&&S.palette,S.n>1?`${S.n} pictures`:'1 picture'].filter(Boolean).join(' · ')}
+const touched=()=>draw()
+const use=(form,id)=>{const from=S&&S.from;S={...structuredClone(O.defaults),...structuredClone(form)};if(id&&from)S.from=from;look=id||'';document.activeElement?.blur?.();draw();for(const q of['#styles','#pals']){const b=document.querySelector(q+' [aria-pressed=true]'),c=$(q.slice(1)).parentNode;if(b)c.scrollTop+=b.getBoundingClientRect().top-c.getBoundingClientRect().top-6}}
+const drawLooks=()=>{for(const b of $('groups').children)b.setAttribute('aria-pressed',b.textContent===group)
+ $('looks').className=group==='Start here'?'big':'';$('looks').replaceChildren(...O.presets.filter(p=>p.group===group).map(p=>{const pixel=p.form.art===false
+ const b=el('button',{type:'button',onclick(){use(p.form,p.id);if(!$('prompt').value.trim()||$('prompt').value===sample)$('prompt').value=sample=p.prompt}},el('img',{src:'/pic/'+encodeURIComponent(p.pic),alt:'',loading:'lazy',className:pixel?'crisp':''}),el('span',{},el('b',{textContent:p.name}),el('small',{textContent:p.note})));b.dataset.v=p.id;return b}));draw()}
+const fill=(id,o)=>$(id).replaceChildren(...Object.entries(o).map(([value,textContent])=>el('option',{value,textContent})))
+const list=(a,blank)=>Object.fromEntries(a.map(x=>[x,x||blank]))
+const setup=async()=>{if(O)return;O=await api('/api/options')
+ fill('lora',O.loras);fill('base',O.bases);fill('sampler',list(['',...O.samplers],'auto'));fill('scheduler',list(['',...O.schedulers],'auto'))
+ for(const k of['kind','era','genre'])fill(k,list(O.choices[k],'any'));fill('pixel_size',list(O.choices.pixel_size,'auto'));fill('angle_grid',list(O.choices.angle_grid))
+ fill('thin_lines',Object.fromEntries(O.choices.thin_lines.map(x=>[x,x==='0'?'auto':x==='off'?'off':`from ${x} px`])))
+ const btn=(v,click,...c)=>{const b=el('button',{type:'button',onclick:click,title:v},...c);b.dataset.v=v;return b}
+ $('styles').replaceChildren(...O.styles.map(s=>btn(s.id,()=>{const on=S.styles.includes(s.id);if(!on&&S.styles.length>2)return;S.styles=on?S.styles.filter(x=>x!==s.id):[...S.styles,s.id];touched()},s.pic?el('img',{src:'/pic/'+s.pic,alt:'',loading:'lazy'}):el('i'),el('span',{textContent:s.name}))))
+ $('pals').replaceChildren(...['none',...Object.keys(O.palettes)].map(p=>{const c=O.palettes[p]||[],n=Math.min(c.length,32),i=el('i');for(let k=0;k<n;k++){const b=el('b');b.style.background='#'+c[Math.floor(k*c.length/n)];i.append(b)}
+  if(p==='none')i.style.background='linear-gradient(90deg,#e33,#ea3,#4c5,#3ad,#75e)';return btn(p,()=>{S.palette=p;touched()},i,el('span',{},palName(p),c.length?el('small',{textContent:` ${c.length}`}):''))}))
+ $('dithers').replaceChildren(...O.dithers.map(d=>btn(d,()=>{S.dither=d;touched()},el('img',{src:'/pic/dither-'+d,alt:''}),el('span',{textContent:d}))))
+ $('groups').replaceChildren(...[...new Set(O.presets.map(p=>p.group))].map(g=>el('button',{type:'button',textContent:g,onclick(){group=g;drawLooks()}})))
+ use(O.presets[0].form,O.presets[0].id);drawLooks()}
+for(const b of $('art').children)b.onclick=()=>{const art=!!b.dataset.v;if(art===S.art)return;look='';S.art=art;[S.outW,S.outH]=art?[1920,1080]:[128,128];S.engine=art&&S.styles.length?'sdxl':'klein';S.dither='none';if(S.engine==='klein')S.tile=false;touched()}
+for(const b of $('n').children)b.onclick=()=>{S.n=+b.dataset.v;touched()}
+for(const e of all('[data-k]'))e.addEventListener(e.type==='range'?'input':'change',()=>{const k=e.dataset.k;S[k]=e.type==='checkbox'?e.checked:e.type==='range'||(e.type==='number'&&e.value!=='')?+e.value:e.value
+ if(k==='engine'&&S.engine==='klein')S.tile=S.surface=S.fast=false;touched()})
+$('unfrom').onclick=()=>{S.from='';draw()}
+const WAIT={asked:'Asked. Waiting for your friend to say yes',waiting:'In line to be drawn',drawing:'Drawing…',review:'Drawn. Your friend is having a look first',declined:'Not this one, try another idea'}
+const card=j=>{const n=j.pics.length,act=(t,f)=>el('button',{type:'button',textContent:t,onclick:f}),top=()=>{scrollTo({top:0,behavior:'smooth'});$('prompt').focus({preventScroll:true})}
+ const box=n?el('div',{className:'pics'+(j.form.art?'':' pixel')},...j.pics.map(i=>{const u=`/art/${j.id}-${i}`
+  return el('div',{},el('a',{href:u+'.png',target:'_blank',title:'Open full size'},el('img',{src:u+'-small',alt:j.prompt,loading:'lazy'})),el('div',{className:'row'},el('a',{href:u+'.png',download:`pixelmon-${j.id}-${i+1}.png`,textContent:'Download'}),act('Change this one',()=>{use({...j.form,seed:'',from:`${j.id}-${i}`,engine:'sdxl'});$('prompt').value=j.prompt;draw();top()})))})):el('div',{className:'wait',textContent:WAIT[j.state]||j.error})
+ return el('figure',{className:n&&(j.form.art||n>1)?'wide':''},box,el('figcaption',{},j.prompt,el('br'),el('small',{textContent:j.what}),el('div',{className:'row'},act('Use these settings',()=>{use({...j.form,from:''});$('prompt').value=j.prompt;top()}))))}
+const poll=async()=>{clearTimeout(timer);let wait=15000;try{const[js,{note}]=await Promise.all([api('/api/jobs'),api('/api/note')]);$('note').textContent=note;$('note').hidden=!note;const first=!O;await setup();show(true);const s=JSON.stringify(js)
+ if(s!==last){last=s;$('wall').replaceChildren(...js.map(card));$('empty').hidden=!!js.length;$('tabWall').textContent=`Your pictures (${js.length})`}
+ if(first)tab(js.length>0)
  if(js.some(j=>['asked','waiting','drawing','review'].includes(j.state)))wait=5000}catch(e){if($('app').hidden){if($('login').hidden)show(false);return}$('err').textContent=e.message}
  timer=setTimeout(poll,wait)}
-$('login').onsubmit=async e=>{e.preventDefault();$('loginErr').textContent='';try{await api('/api/login',{password:$('pw').value});$('pw').value='';last='';poll()}catch(x){$('loginErr').textContent=x.message}}
+$('login').onsubmit=async e=>{e.preventDefault();$('loginErr').textContent='';try{await api('/api/login',{password:$('pw').value});$('pw').value='';last='';$('login').hidden=true;$('ready').hidden=!$('app').hidden;poll()}catch(x){$('loginErr').textContent=x.message}}
 $('form').onsubmit=async e=>{e.preventDefault();$('err').textContent='';$('go').disabled=true
- try{await api('/api/render',Object.fromEntries(F.map(k=>[k,$(k).value])));poll()}catch(x){$('err').textContent=x.message}$('go').disabled=false}
+ try{await api('/api/render',{prompt:$('prompt').value,form:S});S.from='';draw();tab(true);poll()}catch(x){$('err').textContent=x.message}$('go').disabled=false}
 poll()
 }</script></body></html>

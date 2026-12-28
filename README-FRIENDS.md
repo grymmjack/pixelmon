@@ -3,7 +3,8 @@
 `pixelmon-friends` puts a small password-protected page in front of your pixelmon. Friends open a link, type what
 they want to see, and get pixel art back. They install nothing, and your computer does the drawing.
 
-You stay in charge: **nothing is drawn until you click Draw, and nobody sees the picture until you click Send.**
+You stay in charge: **nothing is drawn until you click Draw, and nobody sees the picture until you click Send** (unless you switch on
+auto-approve).
 
 ```
 friend's browser ──https──> Tailscale Funnel ──> friends' page (port 8199) ──> pixelmon ──> your ComfyUI
@@ -61,30 +62,19 @@ Send this, with your own link:
 
 Send the password in a separate message. Everyone uses the same one, but each browser sees only its own pictures.
 
-Friends pick a starting point, then change whatever they like:
+Their page is a trimmed-down pixelmon-gui:
 
-| Start from | What it makes |
-| --- | --- |
-| **Ink noir** | Mignola-style ink art in 4K, INK colors, four takes |
-| **Gothic painting** | dark painted art in 4K, four takes |
-| **Digital art** | a clean illustration in 4K, no set style, two takes |
-| **Game sprite** | a 128×128 sprite, two takes |
-| **VGA scene** | a 640×360 scene in VGA colors, two takes |
-
-| Choice | Options |
-| --- | --- |
-| **Kind** | digital art (smooth, big) or pixel art |
-| **How many** | 1 to 4 takes of the same idea |
-| **Size** | art: 1024×1024 up to 4K, wide, tall, phone and poster. Pixel art: 32×32 up to 640×360 |
-| **Style** | Mignola, painterly, horror and more for art; game looks such as Game Boy, 16-bit or Zelda for pixel art |
-| **Colors** | every pixelmon palette, or the picture's own. For art, **Color pull** sets how strongly |
-| **Engine** | Klein (write a sentence) or SDXL (phrases, weights like `(red hat:1.3)`, and things to leave out) |
-| **More options** | framing, seed, and how strictly SDXL follows the words |
+- **Pick a look:** cards with sample pictures. Clicking one sets everything. "Start here" has eight (Ink noir, Gothic
+  painting, Game sprite and so on), then come pixelmon's own presets: retro looks, scenes and sprites, hand-tuned, textures.
+- **Settings you can see:** every style with a sample, every palette with its colors, every dither with its pattern,
+  sizes from 32×32 sprites to 4K, and 1 to 4 pictures at a time.
+- **Change this one:** start again from one of their own pictures, a little or a lot.
+- **Fine tuning**, folded away: engine, LoRA, seed, steps, sampler, model, pixel shape, outlines and more.
 
 Big art is painted at about 1024 pixels and then enlarged, so 4K is a bigger picture, not extra detail.
 
-Digital art with the SDXL engine uses Juggernaut XL. Get it on the machine that draws with
-`./download-models.sh --juggernaut` (6.6 GB). Klein needs `./download-models.sh --klein`.
+The painted looks use Juggernaut XL. Get it on the machine that draws with `./download-models.sh --juggernaut` (6.6 GB).
+Klein needs `./download-models.sh --klein`.
 
 ## Your desk
 
@@ -100,8 +90,11 @@ requests need you.
 | **Take back** | hides a picture you already sent |
 | **Try again** | redraws one that failed |
 
-Don't want to check each one? `bin/pixelmon-friends --auto` draws and sends everything straight away. Only a simple
-word filter then stands between a request and the picture.
+**Auto-approve** is a switch at the top. While it's on, every request is drawn and sent by itself, and only a simple word
+filter stands between a request and the picture. Switching it on also starts everything under Asking. It stays as you
+left it after a restart.
+
+**Message for your friends** shows at the top of their page, within about 15 seconds. Empty it to take it away.
 
 ## Everyday jobs
 
@@ -123,7 +116,7 @@ Everything is kept in `~/pixelmon-friends/`, one folder per request. Set `PIXELM
 ## What keeps it safe
 
 - Both pages listen only on this computer. The friends' page gets out only through the link you turn on.
-- Friends never reach the full pixelmon GUI, ComfyUI or your files, only the choices above.
+- Friends never reach the full pixelmon GUI, ComfyUI or your files, only the settings above, each checked against a list or a range.
 - Eight wrong passwords lock that visitor out for about 10 minutes. 100 wrong ones from everybody together pause all
   new sign-ins.
 - Each friend can have 3 requests open at once, with 40 open in total, 300 pictures a day, and 4 minutes to draw each.

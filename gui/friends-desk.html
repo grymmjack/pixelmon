@@ -24,20 +24,25 @@ figcaption button{all:unset;color:var(--cy);cursor:pointer;text-decoration:under
 @media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}}
 
 .wide{grid-column:1/-1}.pics{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px;background:#08080c}.pics .pic{aspect-ratio:auto;padding:0}.pics label{margin:0;padding:6px 10px;font-weight:400}.pics input{width:auto;min-height:0;margin-right:8px;accent-color:var(--cy)}figcaption div{flex-wrap:wrap}
+#desk{display:grid;grid-template-columns:minmax(0,330px) minmax(0,1fr);gap:16px 28px;background:var(--panel);border-radius:8px;padding:16px;align-items:start}#desk label{margin:0 0 6px}
+.sw{display:flex;gap:12px;font-weight:400;cursor:pointer}.sw input{width:22px;height:22px;min-height:0;flex:none;margin:1px 0 0;accent-color:var(--cy)}.sw small{display:block}.say{display:flex;gap:10px}.say button{width:auto;flex:none;margin:0;padding:10px 18px;white-space:nowrap}@media(max-width:800px){#desk{grid-template-columns:1fr}}
 main{display:block}h2{margin-top:30px}.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px;align-items:start}
-</style></head><body><main><h1>Friends desk</h1><p>Draw makes the picture. Send shows the ticked ones to the friend who asked. This page only works on this computer.</p><p id="link"></p><div class="err" id="err" role="alert"></div><div id="all"></div></main>
+</style></head><body><main><h1>Friends desk</h1><p>Draw makes the picture. Send shows the ticked ones to the friend who asked. This page only works on this computer.</p><p id="link"></p>
+<form id="desk"><label class="sw"><input type="checkbox" id="auto"> <span><b>Auto-approve</b><small id="autoV"></small></span></label>
+<div><label for="note">Message for your friends <small>(shown at the top of their page, empty = none)</small></label><div class="say"><input id="note" maxlength="300" list="ideas" placeholder="auto-approve is on, I may shut it off. no warning, no promises! :)"><button>Show it</button></div><small id="noteV" role="status"></small></div>
+<datalist id="ideas"><option value="auto-approve is on, I may shut it off. no warning, no promises! :)"><option value="I'm approving these by hand today, so it can take a while."><option value="Heading to bed. Ask away, I'll look in the morning."></datalist></form><div class="err" id="err" role="alert"></div><div id="all"></div></main>
 <script>{
 const $=i=>document.getElementById(i),el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e}
 let last='';const GROUPS=[['Asking',['asked']],['Drawing',['waiting','drawing']],['Ready to send',['review']],['Failed',['failed']],['Sent',['done']],['Declined',['declined']]]
 const ACTS={asked:[['Draw','draw'],['Decline','decline']],review:[['Send','send'],['Redraw','draw'],['Decline','decline']],failed:[['Try again','draw']],done:[['Take back','decline']]}
 const act=async(id,d)=>{$('err').textContent='';try{const r=await fetch('/api/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,do:d,...(d==='send'&&{pick:[...document.querySelectorAll(`input[name="${id}"]:checked`)].map(x=>+x.value)})})});if(!r.ok)throw Error((await r.json()).error)}catch(e){$('err').textContent=e.message}load()}
-const card=j=>{const on=['review','done'].includes(j.state)&&j.files.length,box=el('div',{className:(on?'pics ':'pic ')+j.kind})
+const card=j=>{const on=['review','done'].includes(j.state)&&j.files.length,box=el('div',{className:(on?'pics ':'pic ')+(j.form.art?'art':'pixel')})
 if(on)j.files.forEach((f,i)=>{if(j.state==='done'&&!j.sent.includes(i))return
  const c=el('div',{},el('a',{className:'pic',href:`/art/${j.id}-${i}.png?${encodeURIComponent(f)}`,target:'_blank'},el('img',{src:`/art/${j.id}-${i}-small?${encodeURIComponent(f)}`,alt:j.prompt})))
  if(j.state==='review')c.append(el('label',{},el('input',{type:'checkbox',name:j.id,value:i,checked:true}),`Send picture ${i+1}`));box.append(c)})
 else box.textContent=j.error||{asked:'Not drawn yet',waiting:'In line',drawing:'Drawing…'}[j.state]||''
-const what=[`friend ${j.who}`,j.kind==='art'?'digital art':'pixel art',j.shape,j.style,j.frame,j.engine,j.palette!=='none'&&j.palette,j.takes>1&&`${j.takes} pictures`,j.seed&&`seed ${j.seed}`,j.engine==='sdxl'&&j.negative&&`without: ${j.negative}`].filter(Boolean).join(', ')
-return el('figure',{className:on&&(j.kind==='art'||j.files.length>1)?'wide':''},box,el('figcaption',{},j.prompt,el('br'),el('small',{textContent:what}),el('div',{},...(ACTS[j.state]||[]).map(([t,d])=>el('button',{type:'button',textContent:t,onclick:()=>act(j.id,d)})))))}
+const what=`friend ${j.who}, ${j.what}`
+return el('figure',{className:on&&(j.form.art||j.files.length>1)?'wide':''},box,el('figcaption',{},j.prompt,el('br'),el('small',{textContent:what}),el('div',{},...(ACTS[j.state]||[]).map(([t,d])=>el('button',{type:'button',textContent:t,onclick:()=>act(j.id,d)})))))}
 const load=async()=>{try{const js=await(await fetch('/api/jobs')).json(),s=JSON.stringify(js);if(s===last)return;last=s
 const n=js.filter(j=>['asked','review'].includes(j.state)).length;document.title=(n?`(${n}) `:'')+'pixelmon friends desk'
 const off=[...document.querySelectorAll('input[type=checkbox]:not(:checked)')].map(x=>x.name+x.value)
@@ -45,5 +50,9 @@ $('all').replaceChildren(...GROUPS.flatMap(([t,st])=>{const g=js.filter(j=>st.in
 if(!js.length)$('all').textContent='No requests yet.'}catch{$('err').textContent='pixelmon-friends has stopped'}}
 const link=async()=>{try{const{link:u,port}=await(await fetch('/api/link')).json()
 $('link').replaceChildren(...u?['Link for friends: ',el('a',{href:u,textContent:u,target:'_blank',rel:'noopener'})]:['No public link right now. Turn it on with ',el('code',{textContent:`tailscale funnel --bg ${port}`})])}catch{}}
-link();setInterval(link,30000);load();setInterval(load,3000)
+const show=d=>{$('auto').checked=d.auto;$('autoV').textContent=d.auto?'On: every request is drawn and sent by itself.':'Off: you click Draw, then Send. Switching it on also starts everything under Asking.'
+$('noteV').textContent=d.note?`Friends see: ${d.note}`:'Friends see no message.'}
+const set=async b=>{$('err').textContent='';try{const r=await fetch('/api/settings',b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{}),d=await r.json();if(!r.ok)throw Error(d.error);show(d);return d}catch(e){$('err').textContent=e.message;if(b)set()}}
+$('auto').onchange=()=>set({auto:$('auto').checked}).then(load);$('desk').onsubmit=e=>{e.preventDefault();set({note:$('note').value})}
+set().then(d=>{if(d)$('note').value=d.note});link();setInterval(link,30000);load();setInterval(load,3000)
 }</script></body></html>

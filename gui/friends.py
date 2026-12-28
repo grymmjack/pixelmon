@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """pixelmon-friends: a small password-protected page where friends can render with your pixelmon.
 
-It is NOT the full GUI. Friends can only log in, queue a render from a few fixed choices, and see their own
-pictures. You curate: each request waits on your desk until you click Draw, and the friend sees the picture only
+It is a trimmed-down pixelmon-gui. Friends can only log in, ask for a render with the settings in friends_form.py,
+and see or change their own pictures. You curate: each request waits on your desk until you click Draw, and the friend sees the picture only
 after you click Send. Both pages listen on 127.0.0.1 only. To share, tunnel the friends' port (8199), NEVER the
 desk's (8198): the desk has no password.
 
   pixelmon-friends                         start (friends: http://127.0.0.1:8199, your desk: http://127.0.0.1:8198)
-  pixelmon-friends --auto                  no curating: draw and show everything straight away
+  pixelmon-friends --auto                  start with auto-approve on (it is also a switch on your desk)
   pixelmon-friends --server NAME           render on this server (default: rtx)
   tailscale funnel --bg 8199               share it: prints the https link to give friends
   tailscale funnel --https=443 off         stop sharing
@@ -15,60 +15,17 @@ desk's (8198): the desk has no password.
   pixelmon-friends --new-password --random make one up and print it
 """
 import argparse, collections, getpass, glob, hashlib, hmac, http.server, json, os, re, secrets, signal
-import struct, subprocess, sys, threading, time
+import struct, subprocess, sys, threading, time, urllib.parse
 
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, REPO)
-PIXELMON = os.path.join(REPO, "bin", "pixelmon")
+import friends_form as form     # noqa: E402  (what friends may set, and the command it becomes)
 PAGE, DESK = (open(os.path.join(REPO, "gui", f), "rb").read() for f in ("friends.html", "friends-desk.html"))
 # read once: a page edited while this runs must not get ahead of the server behind it
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "pixelmon")
 PWFILE, KEYFILE = os.path.join(CONF, "friends-password"), os.path.join(CONF, "friends-key")
 OUT = os.environ.get("PIXELMON_FRIENDS_DIR") or os.path.expanduser("~/pixelmon-friends")
 
-PIXEL_SHAPES = {     # key: (label, --out, words added to the prompt, flags)
-    "tiny": ("Tiny sprite, 32 × 32", "32x32", "", []),
-    "sprite": ("Small sprite, 64 × 64", "64x64", "", []),
-    "bigsprite": ("Big sprite, 128 × 128", "128x128", "", []),
-    "hugesprite": ("Huge sprite, 256 × 256", "256x256", "", []),
-    "portrait": ("Portrait, 128 × 128", "128x128", ", head and shoulders portrait", ["--no-sprite-suffix"]),
-    "scene": ("Scene, 320 × 200", "320x200", "", ["--no-sprite-suffix"]),
-    "widescene": ("Wide scene, 480 × 270", "480x270", "", ["--no-sprite-suffix"]),
-    "bigscene": ("Big wide scene, 640 × 360", "640x360", "", ["--no-sprite-suffix"])}
-ART_SHAPES = {
-    "4k": ("4K wide, 3840 × 2160", "3840x2160", "", []),
-    "1440p": ("Wide, 2560 × 1440", "2560x1440", "", []),
-    "1080p": ("Wide, 1920 × 1080", "1920x1080", "", []),
-    "ultrawide": ("Extra wide, 3440 × 1440", "3440x1440", "", []),
-    "4ktall": ("4K tall, 2160 × 3840", "2160x3840", "", []),
-    "phone": ("Phone wallpaper, 1080 × 1920", "1080x1920", "", []),
-    "poster": ("Poster, 1536 × 2048", "1536x2048", "", []),
-    "square": ("Square, 1024 × 1024", "1024x1024", "", []),
-    "bigsquare": ("Big square, 2048 × 2048", "2048x2048", "", [])}
-SHAPES = {"art": ART_SHAPES, "pixel": PIXEL_SHAPES}
-STYLES = {      # names from styles.json; "" = none
-    "art": {"": "No set style", "mignola": "Mignola: heavy blacks, stark light", "bourassa": "Bourassa: gothic gouache and ink",
-            "painterly": "Painterly: a blend of those two", "painterlyscene": "Painterly place, nobody in it",
-            "dark": "Dark and gritty", "horror": "Horror", "geometric": "Sharp and angular", "cute": "Cute"},
-    "pixel": {"": "No set style", "clean": "Clean and modern", "detailed": "Detailed", "minimal": "Minimal", "8bit": "8-bit",
-              "16bit": "16-bit", "gameboy": "Game Boy", "ega": "EGA", "dosrpg": "DOS role-playing game",
-              "outline": "Bold outline", "geometric": "Sharp and angular", "cute": "Cute", "dark": "Dark and gritty",
-              "horror": "Horror", "mignola": "Mignola", "painterly": "Painterly", "hyperlight": "Hyper Light Drifter",
-              "deadcells": "Dead Cells", "blasphemous": "Blasphemous", "owlboy": "Owlboy", "stardew": "Stardew Valley",
-              "darkest": "Darkest Dungeon", "undertale": "Undertale", "mario": "Super Mario", "zelda": "Zelda",
-              "hollowknight": "Hollow Knight", "metroid": "Super Metroid", "finalfantasy": "Final Fantasy VI",
-              "pokemon": "Pokemon"}}
-FRAMES = {"": "Let it decide", "solo": "One subject, plain background", "scene": "Whole scene", "portrait": "Head and shoulders"}
-ENGINES = {"sdxl": "SDXL: phrases, weights, negatives", "klein": "Klein: write a sentence"}
-STRENGTHS = {"0.3": "A hint", "0.6": "Medium", "0.8": "Strong", "1": "Only these colors"}
-DITHERS = {"none": "None", "bayer4": "Checker pattern", "floyd-steinberg": "Scattered dots"}
-CFGS = {"4.5": "Loosely", "7": "Normal", "10": "Strictly"}
-TAKES = {"1": "1", "2": "2", "3": "3", "4": "4"}
-FIELDS = ("prompt", "negative", "kind", "shape", "style", "frame", "palette", "strength", "dither", "engine", "cfg", "takes", "seed")
-# The recipe behind the painted looks: Juggernaut XL, with these kept out unless "no set style" is picked
-ART_BASE = ["--base", "juggernautXL_v9.safetensors", "--sampler", "dpmpp_2m_sde_gpu", "--scheduler", "karras"]
-ART_STYLED_NEGATIVE = ("(3d render, realistic, photograph:1.3), (blurry:1.2), smooth gradient, (antialiased:1.1), "
-                       "jpeg artifacts, (text, watermark, signature:1.3)")
 MAX_QUEUE, MAX_MINE, MAX_DAY, RENDER_SECS = 40, 3, 300, 240      # MAX_DAY counts pictures; seconds are per picture
 OPEN = ("asked", "waiting", "drawing", "review")     # not finished yet, from the friend's side
 BLOCKED = re.compile(r"\b(nsfw|nudes?|naked|nudity|topless|porn\w*|hentai|sex|sexual\w*|sexy|erotic\w*|genitals?|"
@@ -112,6 +69,39 @@ STARTED, FAILS, ALLFAILS = collections.deque(), {}, collections.deque()
 SERVER, AUTO, FRIENDS_PORT = "rtx", False, 8199
 
 
+NOTE = ""                                            # the owner's message at the top of the friends' page
+
+
+def settings_file():
+    return os.path.join(OUT, "desk.json")
+
+
+def load_settings():
+    global AUTO, NOTE
+    try:
+        with open(settings_file()) as f:
+            d = json.load(f)
+        AUTO, NOTE = d.get("auto") is True, str(d.get("note") or "")
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def save_settings():
+    with open(settings_file() + ".new", "w") as f:
+        json.dump({"auto": AUTO, "note": NOTE}, f)
+    os.replace(settings_file() + ".new", settings_file())
+
+
+def approve_asked():
+    """Auto-approve was switched on (or the page restarted with it on): start everything still waiting for a yes."""
+    for j in sorted(JOBS.values(), key=lambda j: j["id"]):
+        if j["state"] == "asked":
+            j["state"] = "waiting"
+            save(j)
+            WAITING.append(j["id"])
+    LOCK.notify()
+
+
 def save(j):
     path = os.path.join(OUT, j["id"], "job.json")
     with open(path + ".new", "w") as f:
@@ -126,6 +116,8 @@ def load():
                 j = json.load(f)
             if j["state"] in ("waiting", "drawing"):
                 j["state"] = "asked"                 # interrupted: back to the desk
+            j.setdefault("form", None)
+            j["form"] = j["form"] or form.from_old(j)
             JOBS[j["id"]] = j
         except (OSError, ValueError, KeyError):
             print(f"skipped unreadable {path}", file=sys.stderr)
@@ -146,39 +138,12 @@ def public_link(port):
     return ""
 
 
-def palettes():
-    from pixelmon import PALETTES
-    return ["none"] + [p for p in PALETTES if p not in ("none", "random", "Custom")]
-
-
-def filled(j):
-    """A request with every field, so ones saved before a field existed still work."""
-    return {**{"kind": "pixel", "style": "", "frame": "", "strength": "0.6", "dither": "none", "cfg": "7", "takes": "1",
-               "seed": "", "negative": ""}, **j}
-
-
 def command(j):
-    from pixelmon import ART_NEGATIVE, PIXEL_NEGATIVE
-    j = filled(j)
-    art, sdxl = j["kind"] == "art", j["engine"] == "sdxl"
-    _, size, extra, flags = SHAPES[j["kind"]][j["shape"]]
-    argv = [PIXELMON, j["prompt"] + extra, "--engine", j["engine"], "--out", size, "--palette", j["palette"], "-n", j["takes"],
-            "--server", SERVER, "--output-to", os.path.join(OUT, j["id"]), "--name", "art", "--no-open", *flags]
-    styles = ",".join(x for x in (j["style"], j["frame"]) if x)
-    if styles:
-        argv += ["--style", styles]
-    if j["seed"]:
-        argv += ["--seed", j["seed"]]
-    if art:
-        argv += ["--art", "--no-lora"] + (ART_BASE if sdxl else [])
-        if j["palette"] != "none":
-            argv += ["--palette-strength", j["strength"]]
-    elif j["dither"] != "none":
-        argv += ["--dither", j["dither"]]
-    if sdxl:
-        negative = PIXEL_NEGATIVE if not art else (ART_STYLED_NEGATIVE if j["style"] else ART_NEGATIVE) + ", nsfw, nude"
-        argv += ["--cfg", j["cfg"], f"--negative={negative}" + (f", {j['negative']}" if j["negative"] else "")]
-    return argv
+    f, init = j["form"], None
+    if f["from"]:
+        source, n = f["from"].rsplit("-", 1)
+        init = os.path.join(OUT, source, pictures(JOBS[source])[int(n)])
+    return form.argv(j["prompt"], f, SERVER, init) + ["--output-to", os.path.join(OUT, j["id"])]
 
 
 def pictures(j):
@@ -190,16 +155,28 @@ def small(path):
     return path[:-4] + ".small.jpg"
 
 
-def make_small(paths):
+def make_small(pairs, side=1100):
     """Previews for the pages: a 4K picture is about 4 MB. Pillow lives in ComfyUI's Python; without it, pages
-    simply show the full picture."""
+    simply show the full picture. pairs: (picture, preview to write)."""
     py = os.path.join(os.environ.get("COMFYUI_DIR") or os.path.expanduser("~/ComfyUI"), ".venv", "bin", "python")
-    code = ("import sys\nfrom PIL import Image\nfor p in sys.argv[1:]:\n"
-            "    im = Image.open(p).convert('RGB'); im.thumbnail((1100, 1100)); im.save(p[:-4] + '.small.jpg', quality=88)")
+    code = ("import sys, json\nfrom PIL import Image\nfor p, q in json.load(sys.stdin):\n"
+            f"    im = Image.open(p).convert('RGB'); im.thumbnail(({side}, {side})); im.save(q, quality=86)")
     try:
-        subprocess.run([py, "-I", "-c", code, *paths], timeout=60, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run([py, "-I", "-c", code], input=json.dumps(pairs), text=True, timeout=120, check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as e:
         print(f"no previews: {e}", file=sys.stderr)
+
+
+def small_samples():
+    """Light copies of the bigger sample pictures; pixel art under 100 KB is left as it is, to stay crisp."""
+    d = os.path.join(OUT, ".samples")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    todo = [(p, os.path.join(d, hashlib.sha256(p.encode()).hexdigest()[:20] + ".jpg")) for p in form.PICS.values()
+            if os.path.isfile(p) and os.path.getsize(p) > 100_000]
+    todo = [(p, q) for p, q in todo if not os.path.exists(q)]
+    if todo:
+        make_small(todo, 480)
 
 
 def render(j):
@@ -207,7 +184,7 @@ def render(j):
     p = subprocess.Popen(command(j), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                          text=True, start_new_session=True)
     try:
-        log, _ = p.communicate(timeout=RENDER_SECS * int(filled(j)["takes"]))
+        log, _ = p.communicate(timeout=RENDER_SECS * j["form"]["n"])
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGINT)              # pixelmon takes its own prompt off the queue on Ctrl-C
         try:
@@ -220,8 +197,8 @@ def render(j):
     pics = sorted(set(glob.glob(os.path.join(OUT, j["id"], "*.png"))) - before)
     if p.returncode != 0 or not pics:
         return []
-    if filled(j)["kind"] == "art":
-        make_small(pics)
+    if j["form"]["art"]:
+        make_small([(x, small(x)) for x in pics])
     return [os.path.basename(x) for x in pics]
 
 
@@ -256,11 +233,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         fwd = (self.headers.get("X-Forwarded-For") or "") if getattr(self, "headers", None) else ""
         return fwd.split(",")[-1].strip()[:45] or self.client_address[0]
 
-    def send(self, code, body, ctype="application/json", extra=()):
+    def send(self, code, body, ctype="application/json", extra=(), cache="no-store"):
         if not isinstance(body, bytes):
             body = json.dumps(body).encode()
         self.send_response(code)
-        for k, v in (("Content-Type", ctype), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"),
+        for k, v in (("Content-Type", ctype), ("Content-Length", str(len(body))), ("Cache-Control", cache),
                      ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"),
                      ("X-Robots-Tag", "noindex, nofollow"),
                      ("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
@@ -283,14 +260,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(401, {"error": "sign in first"})
         if path == "/api/jobs":
             with LOCK:
-                mine = [{**{k: filled(j).get(k) for k in ("id", "state", "error", *FIELDS)},
+                mine = [{**{k: j.get(k) for k in ("id", "state", "error", "prompt", "form")}, "what": form.describe(j["form"]),
                          "pics": self.shown(j) if j["state"] == "done" else []} for j in JOBS.values() if j["sid"] == sid]
             return self.send(200, sorted(mine, key=lambda j: j["id"], reverse=True)[:60])
+        if path == "/api/note":
+            return self.send(200, {"note": NOTE})
         if path == "/api/options":
-            return self.send(200, {"shape": {k: {n: v[0] for n, v in d.items()} for k, d in SHAPES.items()}, "style": STYLES,
-                                   "frame": FRAMES, "palette": palettes(), "strength": STRENGTHS, "dither": DITHERS,
-                                   "engine": ENGINES, "cfg": CFGS, "takes": TAKES})
+            return self.send(200, form.options())
+        if path.startswith("/pic/"):                 # samples of the looks, styles and dithers
+            return self.sample(urllib.parse.unquote(path[5:]))
         self.picture(path, lambda j, n: j["sid"] == sid and j["state"] == "done" and n in self.shown(j))
+
+    def sample(self, name):
+        path = form.PICS.get(name)                   # a name we listed ourselves, never a path
+        if not path or not os.path.isfile(path):
+            return self.send(404, {"error": "not found"})
+        thumb = os.path.join(OUT, ".samples", hashlib.sha256(path.encode()).hexdigest()[:20] + ".jpg")
+        path = thumb if os.path.exists(thumb) else path
+        with open(path, "rb") as f:
+            data = f.read()
+        png = data[:4] == b"\x89PNG"
+        self.send(200, strip_png(data) if png else data, "image/png" if png else "image/jpeg", cache="private, max-age=86400")
+
+    def settings(self, b):                           # only the desk may change anything
+        self.send(404, {"error": "not found"})
 
     def shown(self, j):
         """Which takes the friend may see: the ones ticked on the desk."""
@@ -313,7 +306,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = -1
-        if not 0 < n <= 8192 or "application/json" not in (self.headers.get("Content-Type") or ""):
+        if not 0 < n <= 16384 or "application/json" not in (self.headers.get("Content-Type") or ""):
             self.close_connection = True
             return self.send(400, {"error": "bad request"})
         try:
@@ -328,6 +321,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(401, {"error": "sign in first"})
         if self.path == "/api/render":
             return self.queue(sid, b)
+        if self.path == "/api/settings":
+            return self.settings(b)
         self.send(404, {"error": "not found"})
 
     def login(self, b):
@@ -355,18 +350,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def queue(self, sid, b):
         def text(k, most):
             return re.sub(r"[\s\x00-\x1f]+", " ", str(b.get(k) or "")).strip().lstrip("-").strip()[:most]
-        prompt, negative = text("prompt", 800), text("negative", 400)
-        # every choice must be one of ours, as text: they end up on pixelmon's command line
-        opt = {k: b.get(k) if isinstance(b.get(k), str) else None for k in FIELDS[2:]}
-        kind, seed = opt["kind"], opt["seed"]
+        prompt = text("prompt", 1200)
         if not prompt:
             return self.send(400, {"error": "say what to draw"})
-        if kind not in SHAPES or any(opt[k] not in known for k, known in (
-                ("shape", SHAPES.get(kind)), ("style", STYLES.get(kind)), ("frame", FRAMES), ("palette", palettes()),
-                ("strength", STRENGTHS), ("dither", DITHERS), ("engine", ENGINES), ("cfg", CFGS), ("takes", TAKES))):
-            return self.send(400, {"error": "pick one of the listed options"})
-        if seed is None or not re.fullmatch(r"[0-9]{0,9}", seed):
-            return self.send(400, {"error": "the seed is a number of up to 9 digits, or empty"})
+        try:
+            f, init = form.clean(b.get("form")), None
+            if f["from"]:
+                source, n = f["from"].rsplit("-", 1)
+                with LOCK:
+                    j = JOBS.get(source)
+                    if not j or j["sid"] != sid or j["state"] != "done" or int(n) not in self.shown(j):
+                        raise ValueError("pick one of your own pictures to change")
+                init = "picture"
+            form.argv(prompt, f, SERVER, init)       # refused now rather than when it is drawn
+        except (ValueError, TypeError) as e:
+            return self.send(400, {"error": str(e)})
         if BLOCKED.search(prompt):
             return self.send(400, {"error": "keep it clean, please: try a different prompt"})
         now = time.time()
@@ -377,14 +375,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(429, {"error": f"you have {MAX_MINE} pictures on the go, wait for one to finish"})
             if sum(j["state"] in OPEN for j in JOBS.values()) >= MAX_QUEUE:
                 return self.send(429, {"error": "the queue is full, try again in a few minutes"})
-            if len(STARTED) + int(opt["takes"]) > MAX_DAY:
+            if len(STARTED) + f["n"] > MAX_DAY:
                 return self.send(429, {"error": "that's all the art for today, come back tomorrow"})
             j = {"id": time.strftime("%Y%m%d%H%M%S") + "-" + secrets.token_hex(4), "sid": sid, "prompt": prompt,
-                 "negative": negative, **opt, "state": "waiting" if AUTO else "asked"}
+                 "form": f, "state": "waiting" if AUTO else "asked"}
             os.makedirs(os.path.join(OUT, j["id"]), mode=0o700)
             save(j)
             JOBS[j["id"]] = j
-            STARTED.extend([now] * int(opt["takes"]))
+            STARTED.extend([now] * f["n"])
             if AUTO:
                 WAITING.append(j["id"])
                 LOCK.notify()
@@ -408,9 +406,12 @@ class Desk(Handler):
             return self.send(200, DESK, "text/html; charset=utf-8")
         if path == "/api/jobs":
             with LOCK:
-                js = [{k: v for k, v in filled(j).items() if k != "sid"}
-                      | {"who": j["sid"][:4], "files": pictures(j), "sent": self.shown(j)} for j in JOBS.values()]
+                js = [{k: v for k, v in j.items() if k != "sid"}
+                      | {"what": form.describe(j["form"]) + (f", without: {j['form']['negative'][:200]}" if j["form"]["negative"] else ""),
+                         "who": j["sid"][:4], "files": pictures(j), "sent": self.shown(j)} for j in JOBS.values()]
             return self.send(200, sorted(js, key=lambda j: j["id"], reverse=True)[:150])
+        if path == "/api/settings":
+            return self.send(200, {"auto": AUTO, "note": NOTE})
         if path == "/api/link":
             return self.send(200, {"link": public_link(FRIENDS_PORT), "port": FRIENDS_PORT})
         self.picture(path, lambda j, n: True)
@@ -422,6 +423,18 @@ class Desk(Handler):
 
     def session(self):
         return "desk"
+
+    def settings(self, b):
+        global AUTO, NOTE
+        with LOCK:
+            if isinstance(b.get("auto"), bool):
+                AUTO = b["auto"]
+                if AUTO:
+                    approve_asked()
+            if isinstance(b.get("note"), str):
+                NOTE = re.sub(r"[\s\x00-\x1f]+", " ", b["note"]).strip()[:300]
+            save_settings()
+        self.send(200, {"auto": AUTO, "note": NOTE})
 
     def login(self, b):
         self.send(404, {"error": "not found"})
@@ -438,7 +451,7 @@ class Desk(Handler):
                     return self.send(400, {"error": "tick at least one picture to send"})
                 j["sent"] = sorted(set(pick))
             if do == "draw" and j["state"] == "review":
-                j["seed"] = ""                       # drawing the same seed again would give the same picture
+                j["form"]["seed"] = ""                       # drawing the same seed again would give the same picture
             j["error"] = None
             j["state"] = {"draw": "waiting", "send": "done", "decline": "declined"}[do]
             save(j)
@@ -474,9 +487,18 @@ def main():
         sys.exit("no password yet: run  pixelmon-friends --new-password")
     if not os.path.exists(KEYFILE):
         write_private(KEYFILE, secrets.token_hex(32))
-    SERVER, AUTO, FRIENDS_PORT = a.server, a.auto, a.port
+    SERVER, FRIENDS_PORT = a.server, a.port
+    form.gui.SERVER_ARG = SERVER                     # its lists of LoRAs, checkpoints and samplers come from there
     os.makedirs(OUT, mode=0o700, exist_ok=True)
     load()
+    load_settings()
+    print("getting ready...", flush=True)
+    form.options()                                   # so the first visitor doesn't wait for it
+    AUTO = AUTO or a.auto
+    if AUTO:
+        with LOCK:
+            approve_asked()
+    threading.Thread(target=small_samples, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
     desk = Server(("127.0.0.1", a.desk_port), Desk)
     threading.Thread(target=desk.serve_forever, daemon=True).start()
@@ -484,7 +506,9 @@ def main():
     print(f"\nsend friends:  {link or 'no public link yet, turn it on with:  tailscale funnel --bg ' + str(a.port)}\n"
           f"password:      {read_private(PWFILE)}\n"
           f"your desk:     http://127.0.0.1:{a.desk_port}   (never tunnel this one)\n"
-          f"on this PC:    http://127.0.0.1:{a.port}   (the friends' page)\nrenders on {SERVER}, pictures in {OUT}", flush=True)
+          f"on this PC:    http://127.0.0.1:{a.port}   (the friends' page)\nrenders on {SERVER}, pictures in {OUT}\n"
+          f"auto-approve:  {'ON, every request is drawn and sent by itself' if AUTO else 'off, you approve each request'}"
+          " (switch it on your desk)", flush=True)
     try:
         Server(("127.0.0.1", a.port), Handler).serve_forever()
     except KeyboardInterrupt:
