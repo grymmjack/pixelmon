@@ -109,7 +109,7 @@ def strip_png(data):
 LOCK = threading.Condition()
 JOBS, WAITING = {}, collections.deque()
 STARTED, FAILS, ALLFAILS = collections.deque(), {}, collections.deque()
-SERVER, AUTO = "rtx", False
+SERVER, AUTO, FRIENDS_PORT = "rtx", False, 8199
 
 
 def save(j):
@@ -129,6 +129,21 @@ def load():
             JOBS[j["id"]] = j
         except (OSError, ValueError, KeyError):
             print(f"skipped unreadable {path}", file=sys.stderr)
+
+
+def public_link(port):
+    """The link friends open, asked of Tailscale each time; "" when Funnel is off or serves some other port."""
+    try:
+        out = subprocess.run(["tailscale", "funnel", "status", "--json"], capture_output=True, text=True, timeout=5).stdout
+        conf = json.loads(out)
+        for host in conf.get("AllowFunnel") or {}:
+            web = (conf.get("Web") or {}).get(host) or {}
+            root = (web.get("Handlers") or {}).get("/") or {}
+            if conf["AllowFunnel"][host] and root.get("Proxy") in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
+                return "https://" + host.removesuffix(":443")
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        pass                                         # no Tailscale here, or it isn't running
+    return ""
 
 
 def palettes():
@@ -396,6 +411,8 @@ class Desk(Handler):
                 js = [{k: v for k, v in filled(j).items() if k != "sid"}
                       | {"who": j["sid"][:4], "files": pictures(j), "sent": self.shown(j)} for j in JOBS.values()]
             return self.send(200, sorted(js, key=lambda j: j["id"], reverse=True)[:150])
+        if path == "/api/link":
+            return self.send(200, {"link": public_link(FRIENDS_PORT), "port": FRIENDS_PORT})
         self.picture(path, lambda j, n: True)
 
     def do_POST(self):
@@ -436,7 +453,7 @@ class Server(http.server.ThreadingHTTPServer):
 
 
 def main():
-    global SERVER, AUTO
+    global SERVER, AUTO, FRIENDS_PORT
     p = argparse.ArgumentParser(prog="pixelmon-friends", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--port", type=int, default=8199)
     p.add_argument("--desk-port", type=int, default=8198)
@@ -457,14 +474,17 @@ def main():
         sys.exit("no password yet: run  pixelmon-friends --new-password")
     if not os.path.exists(KEYFILE):
         write_private(KEYFILE, secrets.token_hex(32))
-    SERVER, AUTO = a.server, a.auto
+    SERVER, AUTO, FRIENDS_PORT = a.server, a.auto, a.port
     os.makedirs(OUT, mode=0o700, exist_ok=True)
     load()
     threading.Thread(target=worker, daemon=True).start()
     desk = Server(("127.0.0.1", a.desk_port), Desk)
     threading.Thread(target=desk.serve_forever, daemon=True).start()
-    print(f"friends' page: http://127.0.0.1:{a.port}   (tunnel this one)\nyour desk:     http://127.0.0.1:{a.desk_port}"
-          f"   (never tunnel this one)\nrenders on {SERVER}, pictures in {OUT}", flush=True)
+    link = public_link(a.port)
+    print(f"\nsend friends:  {link or 'no public link yet, turn it on with:  tailscale funnel --bg ' + str(a.port)}\n"
+          f"password:      {read_private(PWFILE)}\n"
+          f"your desk:     http://127.0.0.1:{a.desk_port}   (never tunnel this one)\n"
+          f"on this PC:    http://127.0.0.1:{a.port}   (the friends' page)\nrenders on {SERVER}, pictures in {OUT}", flush=True)
     try:
         Server(("127.0.0.1", a.port), Handler).serve_forever()
     except KeyboardInterrupt:

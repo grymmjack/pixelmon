@@ -111,6 +111,7 @@ word filter then stands between a request and the picture.
 | Have a password made up for you | `bin/pixelmon-friends --new-password --random` |
 | Turn the link off | `tailscale funnel --https=443 off` |
 | Turn it back on | `tailscale funnel --bg 8199` |
+| Find your link or password again | `pixelmon-friends` prints both when it starts; the link is also at the top of your desk |
 | See what is shared | `tailscale funnel status` |
 | Stop the page | Ctrl-C in its terminal |
 

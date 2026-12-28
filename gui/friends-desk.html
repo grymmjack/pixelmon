@@ -25,7 +25,7 @@ figcaption button{all:unset;color:var(--cy);cursor:pointer;text-decoration:under
 
 .wide{grid-column:1/-1}.pics{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px;background:#08080c}.pics .pic{aspect-ratio:auto;padding:0}.pics label{margin:0;padding:6px 10px;font-weight:400}.pics input{width:auto;min-height:0;margin-right:8px;accent-color:var(--cy)}figcaption div{flex-wrap:wrap}
 main{display:block}h2{margin-top:30px}.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px;align-items:start}
-</style></head><body><main><h1>Friends desk</h1><p>Draw makes the picture. Send shows the ticked ones to the friend who asked. This page only works on this computer.</p><div class="err" id="err" role="alert"></div><div id="all"></div></main>
+</style></head><body><main><h1>Friends desk</h1><p>Draw makes the picture. Send shows the ticked ones to the friend who asked. This page only works on this computer.</p><p id="link"></p><div class="err" id="err" role="alert"></div><div id="all"></div></main>
 <script>{
 const $=i=>document.getElementById(i),el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e}
 let last='';const GROUPS=[['Asking',['asked']],['Drawing',['waiting','drawing']],['Ready to send',['review']],['Failed',['failed']],['Sent',['done']],['Declined',['declined']]]
@@ -43,5 +43,7 @@ const n=js.filter(j=>['asked','review'].includes(j.state)).length;document.title
 const off=[...document.querySelectorAll('input[type=checkbox]:not(:checked)')].map(x=>x.name+x.value)
 $('all').replaceChildren(...GROUPS.flatMap(([t,st])=>{const g=js.filter(j=>st.includes(j.state));return g.length?[el('h2',{textContent:`${t} (${g.length})`}),el('div',{className:'wall'},...g.map(card))]:[]}));for(const x of document.querySelectorAll('input[type=checkbox]'))if(off.includes(x.name+x.value))x.checked=false
 if(!js.length)$('all').textContent='No requests yet.'}catch{$('err').textContent='pixelmon-friends has stopped'}}
-load();setInterval(load,3000)
+const link=async()=>{try{const{link:u,port}=await(await fetch('/api/link')).json()
+$('link').replaceChildren(...u?['Link for friends: ',el('a',{href:u,textContent:u,target:'_blank',rel:'noopener'})]:['No public link right now. Turn it on with ',el('code',{textContent:`tailscale funnel --bg ${port}`})])}catch{}}
+link();setInterval(link,30000);load();setInterval(load,3000)
 }</script></body></html>
