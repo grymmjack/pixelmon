@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>pixelmon friends desk</title>
+<style>
+:root{color-scheme:dark;--bg:#121216;--panel:#1d1d26;--line:#3d3d4c;--ink:#ececf4;--dim:#a9a9ba;--cy:#5ff;--mg:#f5f}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main,#login{max-width:1180px;margin:auto;padding:28px 18px}
+h1{font:700 34px/1.05 ui-monospace,monospace;margin:0 0 6px;color:var(--cy)}h2{font-size:20px;margin:0 0 12px}
+p{margin:0 0 16px;color:var(--dim);max-width:65ch}a{color:var(--cy)}
+#login{max-width:420px;padding-top:16vh}
+main{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:36px}
+label{display:block;font-weight:600;margin:14px 0 5px}small{color:var(--dim);font-size:14px;font-weight:400}
+input,textarea,select,button{width:100%;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-height:44px}
+textarea{resize:vertical;display:block}:focus-visible{outline:2px solid var(--mg);outline-offset:2px}
+button{background:var(--cy);color:#08080c;border:0;font-weight:700;margin-top:18px;cursor:pointer}button:disabled{opacity:.5}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.err{color:#ff8a8a;min-height:24px;margin:10px 0 0}
+details{margin-top:14px;color:var(--dim)}summary{cursor:pointer;color:var(--ink)}code{color:var(--mg)}li{margin:5px 0}
+#wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:18px;align-items:start}
+figure{margin:0;background:var(--panel);border-radius:6px;overflow:hidden}
+.pic{background:#08080c;aspect-ratio:1;display:grid;place-items:center;color:var(--dim);text-align:center;padding:10px}
+.pic img{width:100%;height:100%;object-fit:contain;display:block}.pixel img{image-rendering:pixelated}.pics img{max-height:80vh}
+figcaption{padding:10px 12px;font-size:14px;overflow-wrap:anywhere}figcaption div{display:flex;gap:16px;margin-top:6px}
+figcaption button{all:unset;color:var(--cy);cursor:pointer;text-decoration:underline}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}}
+
+.wide{grid-column:1/-1}.pics{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px;background:#08080c}.pics .pic{aspect-ratio:auto;padding:0}.pics label{margin:0;padding:6px 10px;font-weight:400}.pics input{width:auto;min-height:0;margin-right:8px;accent-color:var(--cy)}figcaption div{flex-wrap:wrap}
+main{display:block}h2{margin-top:30px}.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px;align-items:start}
+</style></head><body><main><h1>Friends desk</h1><p>Draw makes the picture. Send shows the ticked ones to the friend who asked. This page only works on this computer.</p><div class="err" id="err" role="alert"></div><div id="all"></div></main>
+<script>{
+const $=i=>document.getElementById(i),el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e}
+let last='';const GROUPS=[['Asking',['asked']],['Drawing',['waiting','drawing']],['Ready to send',['review']],['Failed',['failed']],['Sent',['done']],['Declined',['declined']]]
+const ACTS={asked:[['Draw','draw'],['Decline','decline']],review:[['Send','send'],['Redraw','draw'],['Decline','decline']],failed:[['Try again','draw']],done:[['Take back','decline']]}
+const act=async(id,d)=>{$('err').textContent='';try{const r=await fetch('/api/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,do:d,...(d==='send'&&{pick:[...document.querySelectorAll(`input[name="${id}"]:checked`)].map(x=>+x.value)})})});if(!r.ok)throw Error((await r.json()).error)}catch(e){$('err').textContent=e.message}load()}
+const card=j=>{const on=['review','done'].includes(j.state)&&j.files.length,box=el('div',{className:(on?'pics ':'pic ')+j.kind})
+if(on)j.files.forEach((f,i)=>{if(j.state==='done'&&!j.sent.includes(i))return
+ const c=el('div',{},el('a',{className:'pic',href:`/art/${j.id}-${i}.png?${encodeURIComponent(f)}`,target:'_blank'},el('img',{src:`/art/${j.id}-${i}-small?${encodeURIComponent(f)}`,alt:j.prompt})))
+ if(j.state==='review')c.append(el('label',{},el('input',{type:'checkbox',name:j.id,value:i,checked:true}),`Send picture ${i+1}`));box.append(c)})
+else box.textContent=j.error||{asked:'Not drawn yet',waiting:'In line',drawing:'Drawing…'}[j.state]||''
+const what=[`friend ${j.who}`,j.kind==='art'?'digital art':'pixel art',j.shape,j.style,j.frame,j.engine,j.palette!=='none'&&j.palette,j.takes>1&&`${j.takes} pictures`,j.seed&&`seed ${j.seed}`,j.engine==='sdxl'&&j.negative&&`without: ${j.negative}`].filter(Boolean).join(', ')
+return el('figure',{className:on&&(j.kind==='art'||j.files.length>1)?'wide':''},box,el('figcaption',{},j.prompt,el('br'),el('small',{textContent:what}),el('div',{},...(ACTS[j.state]||[]).map(([t,d])=>el('button',{type:'button',textContent:t,onclick:()=>act(j.id,d)})))))}
+const load=async()=>{try{const js=await(await fetch('/api/jobs')).json(),s=JSON.stringify(js);if(s===last)return;last=s
+const n=js.filter(j=>['asked','review'].includes(j.state)).length;document.title=(n?`(${n}) `:'')+'pixelmon friends desk'
+const off=[...document.querySelectorAll('input[type=checkbox]:not(:checked)')].map(x=>x.name+x.value)
+$('all').replaceChildren(...GROUPS.flatMap(([t,st])=>{const g=js.filter(j=>st.includes(j.state));return g.length?[el('h2',{textContent:`${t} (${g.length})`}),el('div',{className:'wall'},...g.map(card))]:[]}));for(const x of document.querySelectorAll('input[type=checkbox]'))if(off.includes(x.name+x.value))x.checked=false
+if(!js.length)$('all').textContent='No requests yet.'}catch{$('err').textContent='pixelmon-friends has stopped'}}
+load();setInterval(load,3000)
+}</script></body></html>

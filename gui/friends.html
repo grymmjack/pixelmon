@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pixelmon for friends</title>
+<style>
+:root{color-scheme:dark;--bg:#121216;--panel:#1d1d26;--line:#3d3d4c;--ink:#ececf4;--dim:#a9a9ba;--cy:#5ff;--mg:#f5f}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main,#login{max-width:1180px;margin:auto;padding:28px 18px}
+h1{font:700 34px/1.05 ui-monospace,monospace;margin:0 0 6px;color:var(--cy)}h2{font-size:20px;margin:0 0 12px}
+p{margin:0 0 16px;color:var(--dim);max-width:65ch}a{color:var(--cy)}
+#login{max-width:420px;padding-top:16vh}
+main{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:36px}
+label{display:block;font-weight:600;margin:14px 0 5px}small{color:var(--dim);font-size:14px;font-weight:400}
+input,textarea,select,button{width:100%;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-height:44px}
+textarea{resize:vertical;display:block}:focus-visible{outline:2px solid var(--mg);outline-offset:2px}
+button{background:var(--cy);color:#08080c;border:0;font-weight:700;margin-top:18px;cursor:pointer}button:disabled{opacity:.5}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.err{color:#ff8a8a;min-height:24px;margin:10px 0 0}
+details{margin-top:14px;color:var(--dim)}summary{cursor:pointer;color:var(--ink)}code{color:var(--mg)}li{margin:5px 0}
+#wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:18px;align-items:start}
+figure{margin:0;background:var(--panel);border-radius:6px;overflow:hidden}
+.pic{background:#08080c;aspect-ratio:1;display:grid;place-items:center;color:var(--dim);text-align:center;padding:10px}
+.pic img{width:100%;height:100%;object-fit:contain;display:block}.pixel img{image-rendering:pixelated}.pics img{max-height:80vh}
+.wide{grid-column:1/-1}.pics{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px;background:#08080c}.pics .pic{aspect-ratio:auto;padding:0;min-height:120px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{width:auto;margin:0;background:var(--panel);color:var(--ink);border:1px solid var(--line);font-weight:500}.chips button[aria-pressed=true]{border-color:var(--cy);color:var(--cy)}
+figcaption{padding:10px 12px;font-size:14px;overflow-wrap:anywhere}figcaption div{display:flex;gap:16px;margin-top:6px}
+figcaption button{all:unset;color:var(--cy);cursor:pointer;text-decoration:underline}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<form id="login" hidden><h1>pixelmon</h1><p>Type what you want to see and get art back. Ask your friend for the password.</p>
+<label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required><button>Sign in</button><div class="err" id="loginErr" role="alert"></div></form>
+<main id="app" hidden><section><h1>pixelmon</h1><p>Made on a friend's own computer, and they look at each request first, so it can take a while. Come back in this browser to find your pictures. <a href="https://github.com/grymmjack/pixelmon" rel="noopener">What's pixelmon?</a></p>
+<form id="form"><label for="prompt">What should it draw?</label>
+<textarea id="prompt" rows="4" maxlength="800" required placeholder="a stern dwarf with a braided red beard and a horned helmet"></textarea>
+<label id="startL">Start from</label><div class="chips" id="start" role="group" aria-labelledby="startL"></div>
+<div class="two"><div><label for="kind">Kind</label><select id="kind"><option value="art">Digital art</option><option value="pixel">Pixel art</option></select></div>
+<div><label for="takes">How many</label><select id="takes"></select></div></div>
+<label for="shape">Size</label><select id="shape"></select>
+<label for="style">Style</label><select id="style"></select>
+<div class="two"><div><label for="palette">Colors</label><select id="palette"></select></div>
+<div id="strengthBox"><label for="strength">Color pull</label><select id="strength"></select></div>
+<div id="ditherBox"><label for="dither">Dithering</label><select id="dither"></select></div></div>
+<label for="engine">Engine</label><select id="engine"></select>
+<div id="negBox"><label for="negative">Leave out <small>(negative prompt)</small></label><input id="negative" maxlength="400" placeholder="trees, (text:1.4)"></div>
+<details><summary>More options</summary><label for="frame">Framing</label><select id="frame"></select>
+<div id="cfgBox"><label for="cfg">Follow my words</label><select id="cfg"></select></div>
+<label for="seed">Seed <small>(same seed and settings, same picture)</small></label><input id="seed" inputmode="numeric" pattern="[0-9]{0,9}" maxlength="9" placeholder="empty = a new one each time"></details>
+<button id="go">Ask for it</button><div class="err" id="err" role="alert"></div></form>
+<details><summary>Prompt tips</summary><ul><li>Put the most important thing first.</li><li>Klein likes plain sentences. Say who is on the left, in the middle and on the right.</li><li>SDXL likes short phrases with commas. <code>(castle:1.3)</code> makes the castle count more, <code>(castle:0.7)</code> less. Stay under 1.5.</li><li>Don't write "no trees" in the prompt. With SDXL, put <code>trees</code> under Leave out.</li><li>Describe one moment you could take a photo of. "The player explores and later it gets closer" is a story, not a picture.</li><li>Size goes in the Size box, not in the prompt. Big pictures are painted smaller, then enlarged.</li></ul></details>
+<details><summary>Who can see this?</summary><p>Other friends can't see your pictures here. The person who runs this can see your prompts and pictures.</p></details></section>
+<section><h2>Your pictures</h2><p id="empty">Nothing yet. Your first one will show up here.</p><div id="wall"></div></section></main>
+<script>{
+const $=i=>document.getElementById(i),el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e}
+let timer,last=''
+const api=async(u,b)=>{let r;try{r=await fetch(u,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{})}catch{throw Error("can't reach pixelmon, it may be switched off")}
+ const d=await r.json().catch(()=>({error:'pixelmon may be switched off'}));if(r.status===401)show(false);if(!r.ok)throw Error(d.error);return d}
+const show=on=>{$('app').hidden=!on;$('login').hidden=on;if(!on)clearTimeout(timer)}
+const F=['kind','prompt','negative','shape','style','frame','palette','strength','dither','engine','cfg','takes','seed']
+const BASE={negative:'',style:'',frame:'',palette:'none',strength:'0.6',dither:'none',cfg:'7',takes:'1',seed:''}
+const START={'Ink noir':{kind:'art',shape:'4k',style:'mignola',palette:'INK',engine:'sdxl',takes:'4'},'Gothic painting':{kind:'art',shape:'4k',style:'painterly',engine:'sdxl',takes:'4'},
+ 'Digital art':{kind:'art',shape:'4k',engine:'klein',takes:'2'},'Game sprite':{kind:'pixel',shape:'bigsprite',engine:'klein',takes:'2'},'VGA scene':{kind:'pixel',shape:'bigscene',palette:'VGA',engine:'klein',takes:'2'}}
+let O
+const fill=(k,o,keep)=>{const v=$(k).value;$(k).replaceChildren(...Object.entries(o).map(([value,textContent])=>el('option',{value,textContent})));if(keep&&v in o)$(k).value=v}
+const sync=()=>{const art=$('kind').value==='art',sdxl=$('engine').value==='sdxl';fill('shape',O.shape[$('kind').value],true);fill('style',O.style[$('kind').value],true)
+ $('strengthBox').hidden=!art||$('palette').value==='none';$('ditherBox').hidden=art;$('negBox').hidden=$('cfgBox').hidden=!sdxl}
+const set=v=>{v={...BASE,...v};$('kind').value=v.kind;sync();for(const k of F)if(k in v)$(k).value=v[k];sync()}
+const mark=n=>{for(const b of $('start').children)b.setAttribute('aria-pressed',b.textContent===n)}
+const options=async()=>{if(O)return;O=await api('/api/options');O.palette=Object.fromEntries(O.palette.map(p=>[p,p==='none'?'Its own':p]))
+ for(const k of['frame','palette','strength','dither','engine','cfg','takes'])fill(k,O[k])
+ $('start').replaceChildren(...Object.entries(START).map(([n,v])=>el('button',{type:'button',textContent:n,onclick(){set(v);mark(n)}})));set(START['Ink noir']);mark('Ink noir')}
+$('kind').onchange=()=>{$('engine').value=$('kind').value==='art'?'sdxl':'klein';sync()}
+$('engine').onchange=$('palette').onchange=sync
+$('form').addEventListener('change',e=>{if(e.target.id!=='prompt')mark('')})
+const card=j=>{const n=j.pics.length,box=el('div',{className:(n?'pics ':'pic ')+j.kind})
+ for(const i of j.pics)box.append(el('a',{className:'pic',href:`/art/${j.id}-${i}.png`,target:'_blank',title:'Open full size'},el('img',{src:`/art/${j.id}-${i}-small`,alt:j.prompt,loading:'lazy'})))
+ if(!n)box.textContent={asked:'Asked. Waiting for your friend to say yes',waiting:'In line to be drawn',drawing:'Drawing…',review:'Drawn. Your friend is having a look first',declined:'Not this one, try another idea'}[j.state]||j.error
+ const row=el('div',{},el('button',{type:'button',textContent:'Use again',onclick(){const{prompt,...v}=j;set(v);$('prompt').value=prompt;mark('');$('prompt').focus()}}))
+ for(const i of j.pics)row.append(el('a',{href:`/art/${j.id}-${i}.png`,download:`pixelmon-${j.id}-${i+1}.png`,textContent:n>1?`Download ${i+1}`:'Download'}))
+ row.style.flexWrap='wrap'
+ return el('figure',{className:n&&j.kind==='art'||n>1?'wide':''},box,el('figcaption',{},j.prompt,row))}
+const poll=async()=>{clearTimeout(timer);let wait=15000;try{const js=await api('/api/jobs');await options();show(true);const s=JSON.stringify(js)
+ if(s!==last){last=s;$('wall').replaceChildren(...js.map(card));$('empty').hidden=!!js.length}
+ if(js.some(j=>['asked','waiting','drawing','review'].includes(j.state)))wait=5000}catch(e){if($('app').hidden){if($('login').hidden)show(false);return}$('err').textContent=e.message}
+ timer=setTimeout(poll,wait)}
+$('login').onsubmit=async e=>{e.preventDefault();$('loginErr').textContent='';try{await api('/api/login',{password:$('pw').value});$('pw').value='';last='';poll()}catch(x){$('loginErr').textContent=x.message}}
+$('form').onsubmit=async e=>{e.preventDefault();$('err').textContent='';$('go').disabled=true
+ try{await api('/api/render',Object.fromEntries(F.map(k=>[k,$(k).value])));poll()}catch(x){$('err').textContent=x.message}$('go').disabled=false}
+poll()
+}</script></body></html>

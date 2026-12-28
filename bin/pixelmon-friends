@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# pixelmon-friends: a password-protected page where friends can render with your pixelmon (gui/friends.py)
+set -euo pipefail
+REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+exec python3 "$REPO/gui/friends.py" "$@"

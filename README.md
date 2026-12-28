@@ -133,6 +133,7 @@ Pick your machine — each is a self-contained walkthrough:
 | **Windows + AMD** (new, not yet tested on a Radeon) | [README-WINDOWS-AMD.md](README-WINDOWS-AMD.md) |
 | **macOS (Apple Silicon / MPS)** | [README-MACOS-APPLE-SILICON.md](README-MACOS-APPLE-SILICON.md) |
 | **Multi-GPU render farm** | [README-RENDER-FARM.md](README-RENDER-FARM.md) |
+| **Let friends draw with your pixelmon** (a password-protected link) | [README-FRIENDS.md](README-FRIENDS.md) |
 
 `install.sh` auto-detects your GPU, so the core is the same everywhere
 (`./install.sh` → `./download-models.sh` → `pixelmon "…"`); the guides just cover
