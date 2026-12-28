@@ -18,7 +18,7 @@ button:hover{border-color:var(--dim)}button[aria-pressed=true],button[aria-selec
 .go{width:100%;background:var(--cy);color:#08080c;border:0;font-weight:700;font-size:17px;min-height:50px;margin-top:12px}.go:disabled{opacity:.5}
 .err{color:#ff8a8a;margin-top:8px}.err:empty{display:none}
 #login{max-width:420px;margin:auto;padding:16vh 18px 0}#login p{margin-top:10px}
-main{max-width:1500px;margin:auto;padding:20px 18px 60px;display:grid;gap:20px;grid-template-columns:minmax(0,430px) minmax(0,1fr);grid-template-areas:"note note" "ask panel" "opts panel";grid-template-rows:auto auto 1fr}
+main{max-width:1500px;margin:auto;padding:20px 18px 90px;display:grid;gap:20px;grid-template-columns:minmax(0,430px) minmax(0,1fr);grid-template-areas:"note note" "ask panel" "opts panel";grid-template-rows:auto auto 1fr}
 #note{grid-area:note;background:#2a1d2f;border:1px solid var(--mg);border-radius:8px;padding:11px 14px;overflow-wrap:anywhere}
 #ask{grid-area:ask}#opts{grid-area:opts;display:grid;gap:14px;align-content:start}#panel{grid-area:panel}
 .box{background:var(--panel);border-radius:8px;padding:14px}
@@ -49,6 +49,12 @@ figure{margin:0;background:var(--panel);border-radius:8px;overflow:hidden}.wide{
 .row{display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 12px}.row button{all:unset;cursor:pointer;color:var(--cy);text-decoration:underline}.row button:focus-visible{outline:2px solid var(--mg)}
 figcaption{padding:10px 12px 12px;overflow-wrap:anywhere}figcaption .row{padding:6px 0 0}
 #from{display:flex;gap:12px;align-items:center;margin-top:12px;border:1px solid var(--mg);border-radius:8px;padding:10px}#from img{width:84px;height:64px;object-fit:cover;border-radius:4px}#from div{flex:1}
+.save{display:flex;gap:8px;width:100%}.save input{min-height:36px;padding:5px 9px}.save button{all:unset;cursor:pointer;color:var(--cy);text-decoration:underline;white-space:nowrap}
+.mine{position:relative;display:grid}.mine .del{position:absolute;top:6px;right:6px;min-height:32px;padding:3px 10px!important;background:#121216e6!important;display:block!important;font-size:13px}
+#pager{position:fixed;right:16px;bottom:16px;z-index:5;width:min(350px,calc(100vw - 32px));display:grid;justify-items:end;gap:8px}
+#pagerBtn{background:var(--mg);color:#140014;border:0;font-weight:700;box-shadow:0 4px 18px #000a}#chat{width:100%;background:var(--panel);border:1px solid var(--mg);border-radius:8px;padding:12px;box-shadow:0 8px 30px #000c}
+.log{height:240px;overflow:auto;display:flex;flex-direction:column;gap:7px;margin:0 0 10px}.log div{max-width:86%;padding:6px 10px;border-radius:8px;background:var(--field);align-self:flex-start;overflow-wrap:anywhere;white-space:pre-wrap}.log .own{align-self:flex-end;background:#1d3b40}.log small{display:block;font-size:11px}
+.say{display:flex;gap:8px}.say button{flex:none}.quiet{display:flex;gap:8px;align-items:center;font-weight:400;font-size:13px;margin:10px 0 0;color:var(--dim)}
 code{color:var(--mg)}li{margin:5px 0}ul{padding-left:20px;color:var(--dim)}
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"note" "ask" "panel" "opts";grid-template-rows:none}#lookBox{max-height:70vh;overflow:auto}#looks,#looks.big{grid-template-columns:1fr 1fr;gap:10px}.tiles{grid-template-columns:repeat(4,1fr)}}
 </style></head><body>
@@ -95,14 +101,20 @@ code{color:var(--mg)}li{margin:5px 0}ul{padding-left:20px;color:var(--dim)}
 <div class="two"><div><label for="colors">Own colors, up to</label><input type="number" id="colors" data-k="colors" min="0" max="256" placeholder="auto"></div><div><label for="despeckle">Remove specks</label><input type="number" id="despeckle" data-k="despeckle" min="0" max="64" placeholder="auto"></div></div>
 <div class="two"><div><label for="pixel_angles">Clean angles <small id="pixel_anglesV"></small></label><input type="range" id="pixel_angles" data-k="pixel_angles" min="0" max="3" step="0.25"></div><div><label for="angle_grid">Angle grid</label><select id="angle_grid" data-k="angle_grid"></select></div></div></div></details>
 <details class="box"><summary>Prompt tips</summary><ul><li>Put the most important thing first.</li><li>Describe one moment you could take a photo of, not a story.</li><li>Klein likes plain sentences: say who is on the left, in the middle and on the right.</li><li>SDXL likes short phrases with commas. <code>(castle:1.3)</code> makes the castle count more, <code>(castle:0.7)</code> less.</li><li>Don't write "no trees". With SDXL, put <code>trees</code> under Leave out.</li><li>Big pictures are painted at about 1024 pixels, then enlarged.</li></ul></details>
-<details class="box"><summary>Who can see this?</summary><p style="margin:8px 0 0">Other friends can't see your pictures here. The person who runs this sees your prompts and pictures, and looks at each request first. Come back in this same browser to find your pictures. <a href="https://github.com/grymmjack/pixelmon" rel="noopener">What's pixelmon?</a></p></details>
+<details class="box"><summary>Who can see this?</summary><p style="margin:8px 0 0">Other friends can't see your pictures here. The person who runs this sees your prompts, pictures, presets and messages, and whether you're here right now. Come back in this same browser to find your pictures. <a href="https://github.com/grymmjack/pixelmon" rel="noopener">What's pixelmon?</a></p></details>
 </section></main>
+<div id="pager" hidden><div id="chat" hidden><div class="log" id="log" role="log" aria-label="Messages"></div><form class="say" id="say"><input id="text" maxlength="500" autocomplete="off" aria-label="Message" placeholder="Say something, it beeps over there"><button>Send</button></form><div class="err" id="sayErr" role="alert"></div><label class="quiet"><input type="checkbox" id="sound"> Beep when they write back</label></div>
+<button type="button" id="pagerBtn" aria-expanded="false" aria-controls="chat">Page your friend</button></div>
 <script>{
 const $=i=>document.getElementById(i),all=(q,r=document)=>[...r.querySelectorAll(q)],el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e}
-let O,S,timer,last='',group='Start here',look='',sample=''
+let O,S,ME={presets:[],chat:[]},timer,last='',group='Start here',look='',sample=''
+// two pager tones, made here so no sound file is needed; browsers stay silent until the first click on the page
+let audio;const beep=()=>{if(store('mute'))return;try{audio??=new AudioContext();audio.resume();const t=audio.currentTime+.02;for(const[i,hz]of[880,1175,880,1175].entries()){const o=audio.createOscillator(),g=audio.createGain();o.type='square';o.frequency.value=hz;g.gain.setValueAtTime(.06,t+i*.13);g.gain.exponentialRampToValueAtTime(.0001,t+i*.13+.12);o.connect(g).connect(audio.destination);o.start(t+i*.13);o.stop(t+i*.13+.13)}}catch{}}
+const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem('pmf-'+k));localStorage.setItem('pmf-'+k,JSON.stringify(v))}catch{return null}}
+const clock=t=>new Date(t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})
 const api=async(u,b)=>{let r;try{r=await fetch(u,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{})}catch{throw Error("can't reach pixelmon, it may be switched off")}
  const d=await r.json().catch(()=>({error:'pixelmon may be switched off'}));if(r.status===401)show(false);if(!r.ok)throw Error(d.error);return d}
-const show=on=>{$('app').hidden=!on;$('login').hidden=on;$('ready').hidden=true;if(!on)clearTimeout(timer)}
+const show=on=>{$('pager').hidden=!on;$('app').hidden=!on;$('login').hidden=on;$('ready').hidden=true;if(!on)clearTimeout(timer)}
 const tab=w=>{$('wallBox').hidden=!w;$('lookBox').hidden=w;$('tabWall').setAttribute('aria-selected',w);$('tabLooks').setAttribute('aria-selected',!w)}
 $('tabLooks').onclick=()=>tab(false);$('tabWall').onclick=()=>tab(true)
 const press=(box,f)=>{for(const b of $(box).children)b.setAttribute('aria-pressed',f(b.dataset.v))}
@@ -120,11 +132,16 @@ const draw=()=>{const sdxl=S.engine==='sdxl'||!!S.from
  $('sizeV').textContent=`${S.outW} × ${S.outH}`;const sn=S.styles.map(s=>O.styles.find(x=>x.id===s).name).join(' + ');$('styleV').textContent=sn||'None';$('palV').textContent=palName(S.palette);$('ditherV').textContent=S.dither
  for(const k of['palette_strength','dither_amount','denoise'])$(k+'V').textContent=pct(S[k]);$('pixel_anglesV').textContent=+S.pixel_angles?S.pixel_angles:'off'
  $('from').hidden=!S.from;if(S.from)$('fromPic').src=`/art/${S.from}-small`
- const L=O.presets.find(p=>p.id===look);for(const b of $('looks').children)b.setAttribute('aria-pressed',b.dataset.v===look)
+ const L=[...O.presets,...ME.presets].find(p=>p.id===look);for(const b of all('#looks [data-v]'))b.setAttribute('aria-pressed',b.dataset.v===look)
  $('now').textContent=[L&&L.name,S.art?'digital art':'pixel art',`${S.outW} × ${S.outH}`,sn,S.palette!=='none'&&S.palette,S.n>1?`${S.n} pictures`:'1 picture'].filter(Boolean).join(' · ')}
 const touched=()=>draw()
 const use=(form,id)=>{const from=S&&S.from;S={...structuredClone(O.defaults),...structuredClone(form)};if(id&&from)S.from=from;look=id||'';document.activeElement?.blur?.();draw();for(const q of['#styles','#pals']){const b=document.querySelector(q+' [aria-pressed=true]'),c=$(q.slice(1)).parentNode;if(b)c.scrollTop+=b.getBoundingClientRect().top-c.getBoundingClientRect().top-6}}
-const drawLooks=()=>{for(const b of $('groups').children)b.setAttribute('aria-pressed',b.textContent===group)
+const MINE='\0mine',groups=()=>$('groups').replaceChildren(...[...(ME.presets.length?[MINE]:[]),...new Set(O.presets.map(p=>p.group))].map(g=>{const b=el('button',{type:'button',textContent:g===MINE?`${ME.folder} (${ME.presets.length})`:g,onclick(){group=g;drawLooks()}});b.dataset.v=g;return b}))
+const remove=(b,p)=>{if(b.dataset.sure){api('/api/preset',{delete:p.id}).then(poll,x=>{$('err').textContent=x.message});return}b.dataset.sure=1;b.textContent='Really delete?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Delete'},4000)}
+const drawMine=()=>$('looks').replaceChildren(...ME.presets.map(p=>{const b=el('button',{type:'button',onclick(){use(p.form,p.id);S.from=p.form.from;$('prompt').value=p.prompt;draw()}},p.pic?el('img',{src:'/preset/'+encodeURIComponent(p.id)+'?'+p.saved,alt:'',loading:'lazy',className:p.form.art?'':'crisp'}):'',el('span',{},el('b',{textContent:p.name}),el('small',{textContent:p.what})));b.dataset.v=p.id
+ const d=el('button',{type:'button',className:'del',textContent:'Delete'});d.onclick=()=>remove(d,p);return el('div',{className:'mine'},b,d)}))
+const drawLooks=()=>{if(group===MINE&&!ME.presets.length)group='Start here';groups();for(const b of $('groups').children)b.setAttribute('aria-pressed',b.dataset.v===group)
+ if(group===MINE){$('looks').className='';drawMine();draw();return}
  $('looks').className=group==='Start here'?'big':'';$('looks').replaceChildren(...O.presets.filter(p=>p.group===group).map(p=>{const pixel=p.form.art===false
  const b=el('button',{type:'button',onclick(){use(p.form,p.id);if(!$('prompt').value.trim()||$('prompt').value===sample)$('prompt').value=sample=p.prompt}},el('img',{src:'/pic/'+encodeURIComponent(p.pic),alt:'',loading:'lazy',className:pixel?'crisp':''}),el('span',{},el('b',{textContent:p.name}),el('small',{textContent:p.note})));b.dataset.v=p.id;return b}));draw()}
 const fill=(id,o)=>$(id).replaceChildren(...Object.entries(o).map(([value,textContent])=>el('option',{value,textContent})))
@@ -138,7 +155,6 @@ const setup=async()=>{if(O)return;O=await api('/api/options')
  $('pals').replaceChildren(...['none',...Object.keys(O.palettes)].map(p=>{const c=O.palettes[p]||[],n=Math.min(c.length,32),i=el('i');for(let k=0;k<n;k++){const b=el('b');b.style.background='#'+c[Math.floor(k*c.length/n)];i.append(b)}
   if(p==='none')i.style.background='linear-gradient(90deg,#e33,#ea3,#4c5,#3ad,#75e)';return btn(p,()=>{S.palette=p;touched()},i,el('span',{},palName(p),c.length?el('small',{textContent:` ${c.length}`}):''))}))
  $('dithers').replaceChildren(...O.dithers.map(d=>btn(d,()=>{S.dither=d;touched()},el('img',{src:'/pic/dither-'+d,alt:''}),el('span',{textContent:d}))))
- $('groups').replaceChildren(...[...new Set(O.presets.map(p=>p.group))].map(g=>el('button',{type:'button',textContent:g,onclick(){group=g;drawLooks()}})))
  use(O.presets[0].form,O.presets[0].id);drawLooks()}
 for(const b of $('art').children)b.onclick=()=>{const art=!!b.dataset.v;if(art===S.art)return;look='';S.art=art;[S.outW,S.outH]=art?[1920,1080]:[128,128];S.engine=art&&S.styles.length?'sdxl':'klein';S.dither='none';if(S.engine==='klein')S.tile=false;touched()}
 for(const b of $('n').children)b.onclick=()=>{S.n=+b.dataset.v;touched()}
@@ -146,14 +162,28 @@ for(const e of all('[data-k]'))e.addEventListener(e.type==='range'?'input':'chan
  if(k==='engine'&&S.engine==='klein')S.tile=S.surface=S.fast=false;touched()})
 $('unfrom').onclick=()=>{S.from='';draw()}
 const WAIT={asked:'Asked. Waiting for your friend to say yes',waiting:'In line to be drawn',drawing:'Drawing…',review:'Drawn. Your friend is having a look first',declined:'Not this one, try another idea'}
+const saver=(j,i,row)=>{const n=el('input',{maxLength:48,placeholder:'Name this preset',ariaLabel:'Preset name'}),f=el('form',{className:'save'},n,el('button',{textContent:'Save'}));f.onsubmit=async e=>{e.preventDefault();try{const r=await api('/api/preset',{picture:`${j.id}-${i}`,name:n.value});f.replaceWith(el('small',{textContent:`Saved as ${r.name}. It's under Pick a look.`}));busy=false;poll()}catch(x){n.setCustomValidity(x.message);n.reportValidity();n.oninput=()=>n.setCustomValidity('')}};busy=true;row.append(f);n.focus()}
+let busy=false
 const card=j=>{const n=j.pics.length,act=(t,f)=>el('button',{type:'button',textContent:t,onclick:f}),top=()=>{scrollTo({top:0,behavior:'smooth'});$('prompt').focus({preventScroll:true})}
  const box=n?el('div',{className:'pics'+(j.form.art?'':' pixel')},...j.pics.map(i=>{const u=`/art/${j.id}-${i}`
-  return el('div',{},el('a',{href:u+'.png',target:'_blank',title:'Open full size'},el('img',{src:u+'-small',alt:j.prompt,loading:'lazy'})),el('div',{className:'row'},el('a',{href:u+'.png',download:`pixelmon-${j.id}-${i+1}.png`,textContent:'Download'}),act('Change this one',()=>{use({...j.form,seed:'',from:`${j.id}-${i}`,engine:'sdxl'});$('prompt').value=j.prompt;draw();top()})))})):el('div',{className:'wait',textContent:WAIT[j.state]||j.error})
+  return el('div',{},el('a',{href:u+'.png',target:'_blank',title:'Open full size'},el('img',{src:u+'-small',alt:j.prompt,loading:'lazy'})),el('div',{className:'row'},el('a',{href:u+'.png',download:`pixelmon-${j.id}-${i+1}.png`,textContent:'Download'}),act('Change this one',()=>{use({...j.form,seed:'',from:`${j.id}-${i}`,engine:'sdxl'});$('prompt').value=j.prompt;draw();top()}),act('Save as preset',e=>{const r=e.target.closest('.row');if(!r.querySelector('form'))saver(j,i,r)})))})):el('div',{className:'wait',textContent:WAIT[j.state]||j.error})
  return el('figure',{className:n&&(j.form.art||n>1)?'wide':''},box,el('figcaption',{},j.prompt,el('br'),el('small',{textContent:j.what}),el('div',{className:'row'},act('Use these settings',()=>{use({...j.form,from:''});$('prompt').value=j.prompt;top()}))))}
-const poll=async()=>{clearTimeout(timer);let wait=15000;try{const[js,{note}]=await Promise.all([api('/api/jobs'),api('/api/note')]);$('note').textContent=note;$('note').hidden=!note;const first=!O;await setup();show(true);const s=JSON.stringify(js)
- if(s!==last){last=s;$('wall').replaceChildren(...js.map(card));$('empty').hidden=!!js.length;$('tabWall').textContent=`Your pictures (${js.length})`}
+const seen=()=>store('seen')||0,open=on=>{$('chat').hidden=!on;$('pagerBtn').setAttribute('aria-expanded',on);if(on){const m=ME.chat.at(-1);if(m)store('seen',m.n);$('text').focus()}logged='';chat()}
+let logged='',heard=0
+const chat=()=>{const c=ME.chat,news=c.filter(m=>m.me&&m.n>seen()),top=c.length?c.at(-1).n:0
+ if(news.some(m=>m.n>heard)){beep();heard=top}
+ if(!$('chat').hidden&&!document.hidden&&top)store('seen',top)
+ const left=$('chat').hidden?news.length:0;$('pagerBtn').textContent=$('chat').hidden?left?`${left} new message${left>1?'s':''}`:'Page your friend':'Close';document.title=(left?`(${left}) `:'')+'pixelmon for friends'
+ const s=JSON.stringify(c);if(s===logged)return;logged=s
+ $('log').replaceChildren(...c.length?c.map(m=>el('div',{className:m.me?'':'own'},m.text,el('small',{textContent:clock(m.t)}))):[el('p',{textContent:'No messages yet. Say hi!'})]);$('log').scrollTop=1e6}
+$('pagerBtn').onclick=()=>open($('chat').hidden)
+$('sound').checked=!store('mute');$('sound').onchange=()=>{store('mute',!$('sound').checked);if($('sound').checked)beep()}
+$('say').onsubmit=async e=>{e.preventDefault();$('sayErr').textContent='';try{await api('/api/page',{text:$('text').value});$('text').value='';poll()}catch(x){$('sayErr').textContent=x.message}}
+addEventListener('pointerdown',()=>{try{audio??=new AudioContext();audio.resume()}catch{}},{once:true})
+const poll=async()=>{clearTimeout(timer);let wait=6000;try{const[js,me]=await Promise.all([api('/api/jobs'),api('/api/me')]),note=me.note,had=JSON.stringify([ME.folder,ME.presets]);ME=me;chat();if(O&&had!==JSON.stringify([ME.folder,ME.presets]))drawLooks();$('note').textContent=note;$('note').hidden=!note;const first=!O;await setup();show(true);const s=JSON.stringify(js)
+ if(s!==last&&!busy){last=s;$('wall').replaceChildren(...js.map(card));$('empty').hidden=!!js.length;$('tabWall').textContent=`Your pictures (${js.length})`}
  if(first)tab(js.length>0)
- if(js.some(j=>['asked','waiting','drawing','review'].includes(j.state)))wait=5000}catch(e){if($('app').hidden){if($('login').hidden)show(false);return}$('err').textContent=e.message}
+ if(js.some(j=>['asked','waiting','drawing','review'].includes(j.state)))wait=4000}catch(e){if($('app').hidden){if($('login').hidden)show(false);return}$('err').textContent=e.message}
  timer=setTimeout(poll,wait)}
 $('login').onsubmit=async e=>{e.preventDefault();$('loginErr').textContent='';try{await api('/api/login',{password:$('pw').value});$('pw').value='';last='';$('login').hidden=true;$('ready').hidden=!$('app').hidden;poll()}catch(x){$('loginErr').textContent=x.message}}
 $('form').onsubmit=async e=>{e.preventDefault();$('err').textContent='';$('go').disabled=true

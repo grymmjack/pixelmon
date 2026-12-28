@@ -9,7 +9,8 @@ A folder in the repo holds each preset's <name>.json + picture, the folder's .or
 _assets/ with every image its presets point at:
     _assets/steering/<collection>/<file>   steering references  (-> ~/pixelmon-refs/<collection>/)
     _assets/lab-input/<file>               LAB input images     (-> ~/pixelmon-gallery/lab-inputs/)
-FACTORY isn't exported: gui/make_starter_presets.py rebuilds it. Standard library only.
+FACTORY isn't exported: gui/make_starter_presets.py rebuilds it. Neither are presets friends made on the
+pixelmon-friends page, unless you name their folder: they aren't yours to publish. Standard library only.
 """
 import json
 import os
@@ -29,13 +30,23 @@ def _presets(d):
     return sorted(f[:-5] for f in os.listdir(d) if f.endswith(".json") and not f.startswith("."))
 
 
+def _by_friend(folder, name):
+    with open(os.path.join(GALLERY_PRESETS, folder, name + ".json"), encoding="utf-8") as fh:
+        return "friend" in json.load(fh)
+
+
 def export(folders):
+    named = bool(folders)
     folders = folders or sorted(f for f in os.listdir(GALLERY_PRESETS)
                                 if os.path.isdir(os.path.join(GALLERY_PRESETS, f)) and not f.startswith(".") and f not in SKIP)
     for folder in folders:
         src = os.path.join(GALLERY_PRESETS, folder)
         if not os.path.isdir(src):
             print(f"  ✗ no preset folder “{folder}”"); continue
+        theirs = [] if named else [n for n in _presets(src) if _by_friend(folder, n)]
+        if theirs and len(theirs) == len(_presets(src)):
+            print(f"  – {folder}: made by a friend, skipped")
+            continue
         dst = os.path.join(REPO_PRESETS, folder)
         # the repo copy mirrors the gallery folder exactly — except an image a preset still uses that's gone
         # from this machine (a steering ref deleted since): the previously exported copy is kept, not lost
@@ -54,6 +65,8 @@ def export(folders):
                 return True
             return False
         for name in _presets(src):
+            if name in theirs:
+                continue
             with open(os.path.join(src, name + ".json"), encoding="utf-8") as fh:
                 rec = json.load(fh)
             snap = rec.get("snapshot") or {}

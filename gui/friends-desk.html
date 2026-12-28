@@ -26,13 +26,23 @@ figcaption button{all:unset;color:var(--cy);cursor:pointer;text-decoration:under
 .wide{grid-column:1/-1}.pics{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px;background:#08080c}.pics .pic{aspect-ratio:auto;padding:0}.pics label{margin:0;padding:6px 10px;font-weight:400}.pics input{width:auto;min-height:0;margin-right:8px;accent-color:var(--cy)}figcaption div{flex-wrap:wrap}
 #desk{display:grid;grid-template-columns:minmax(0,330px) minmax(0,1fr);gap:16px 28px;background:var(--panel);border-radius:8px;padding:16px;align-items:start}#desk label{margin:0 0 6px}
 .sw{display:flex;gap:12px;font-weight:400;cursor:pointer}.sw input{width:22px;height:22px;min-height:0;flex:none;margin:1px 0 0;accent-color:var(--cy)}.sw small{display:block}.say{display:flex;gap:10px}.say button{width:auto;flex:none;margin:0;padding:10px 18px;white-space:nowrap}@media(max-width:800px){#desk{grid-template-columns:1fr}}
+#friends{display:grid;gap:16px;margin-top:16px}.friend{background:var(--panel);border-radius:8px;padding:16px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 28px}.friend h2{margin:0;display:flex;gap:10px;align-items:center}.friend h2 i{width:11px;height:11px;border-radius:50%;background:#555566}.friend h2 i.on{background:#5f8}.friend h2 small{margin-left:auto}
+.friend label{margin:0 0 4px;font-size:14px}.friend p{margin:6px 0 0}.who{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin-top:12px}.who button,.reply button{width:auto;margin:0;padding:9px 16px}
+.friend input{min-height:40px;padding:7px 10px}.feed{list-style:none;padding:0;margin:12px 0 0;font-size:14px;color:var(--dim)}.feed li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log{height:230px;overflow:auto;display:flex;flex-direction:column;gap:7px;background:#121216;border-radius:6px;padding:10px}.log div{max-width:86%;padding:6px 10px;border-radius:8px;background:#2a2a35;align-self:flex-start;overflow-wrap:anywhere;white-space:pre-wrap}.log .own{align-self:flex-end;background:#1d3b40}.log small{display:block;font-size:11px}.reply{display:flex;gap:10px;margin-top:10px}
+.mine{grid-column:1/-1}.mine summary{cursor:pointer;font-weight:600}.mine>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:12px}.mine img{display:block;width:100%;aspect-ratio:16/10;object-fit:contain;background:#08080c}.mine .crisp{image-rendering:pixelated}.mine figure{background:#121216}
+.alerts{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:14px}.alerts label{display:flex;gap:9px;align-items:center;margin:0;font-weight:400}.alerts input{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--cy)}@media(max-width:800px){.friend{grid-template-columns:1fr}}
 main{display:block}h2{margin-top:30px}.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px;align-items:start}
 </style></head><body><main><h1>Friends desk</h1><p>Draw makes the picture. Send shows the ticked ones to the friend who asked. This page only works on this computer.</p><p id="link"></p>
 <form id="desk"><label class="sw"><input type="checkbox" id="auto"> <span><b>Auto-approve</b><small id="autoV"></small></span></label>
 <div><label for="note">Message for your friends <small>(shown at the top of their page, empty = none)</small></label><div class="say"><input id="note" maxlength="300" list="ideas" placeholder="auto-approve is on, I may shut it off. no warning, no promises! :)"><button>Show it</button></div><small id="noteV" role="status"></small></div>
-<datalist id="ideas"><option value="auto-approve is on, I may shut it off. no warning, no promises! :)"><option value="I'm approving these by hand today, so it can take a while."><option value="Heading to bed. Ask away, I'll look in the morning."></datalist></form><div class="err" id="err" role="alert"></div><div id="all"></div></main>
+<datalist id="ideas"><option value="auto-approve is on, I may shut it off. no warning, no promises! :)"><option value="I'm approving these by hand today, so it can take a while."><option value="Heading to bed. Ask away, I'll look in the morning."></datalist></form><div class="alerts"><label><input type="checkbox" id="sound"> Beep when a friend pages me</label><label><input type="checkbox" id="soundAsk"> Beep for new requests too</label><label><input type="checkbox" id="pop"> Desktop pop-ups</label></div><div class="err" id="err" role="alert"></div><div id="friends"></div><div id="all"></div></main>
 <script>{
 const $=i=>document.getElementById(i),el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e}
+// two pager tones, made here so no sound file is needed; browsers stay silent until the first click on the page
+let audio;const beep=()=>{if(store('mute'))return;try{audio??=new AudioContext();audio.resume();const t=audio.currentTime+.02;for(const[i,hz]of[880,1175,880,1175].entries()){const o=audio.createOscillator(),g=audio.createGain();o.type='square';o.frequency.value=hz;g.gain.setValueAtTime(.06,t+i*.13);g.gain.exponentialRampToValueAtTime(.0001,t+i*.13+.12);o.connect(g).connect(audio.destination);o.start(t+i*.13);o.stop(t+i*.13+.13)}}catch{}}
+const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem('pmf-'+k));localStorage.setItem('pmf-'+k,JSON.stringify(v))}catch{return null}}
+const clock=t=>new Date(t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})
 let last='';const GROUPS=[['Asking',['asked']],['Drawing',['waiting','drawing']],['Ready to send',['review']],['Failed',['failed']],['Sent',['done']],['Declined',['declined']]]
 const ACTS={asked:[['Draw','draw'],['Decline','decline']],review:[['Send','send'],['Redraw','draw'],['Decline','decline']],failed:[['Try again','draw']],done:[['Take back','decline']]}
 const act=async(id,d)=>{$('err').textContent='';try{const r=await fetch('/api/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,do:d,...(d==='send'&&{pick:[...document.querySelectorAll(`input[name="${id}"]:checked`)].map(x=>+x.value)})})});if(!r.ok)throw Error((await r.json()).error)}catch(e){$('err').textContent=e.message}load()}
@@ -41,12 +51,39 @@ if(on)j.files.forEach((f,i)=>{if(j.state==='done'&&!j.sent.includes(i))return
  const c=el('div',{},el('a',{className:'pic',href:`/art/${j.id}-${i}.png?${encodeURIComponent(f)}`,target:'_blank'},el('img',{src:`/art/${j.id}-${i}-small?${encodeURIComponent(f)}`,alt:j.prompt})))
  if(j.state==='review')c.append(el('label',{},el('input',{type:'checkbox',name:j.id,value:i,checked:true}),`Send picture ${i+1}`));box.append(c)})
 else box.textContent=j.error||{asked:'Not drawn yet',waiting:'In line',drawing:'Drawing…'}[j.state]||''
-const what=`friend ${j.who}, ${j.what}`
+const what=`${j.who}: ${j.what}`
 return el('figure',{className:on&&(j.form.art||j.files.length>1)?'wide':''},box,el('figcaption',{},j.prompt,el('br'),el('small',{textContent:what}),el('div',{},...(ACTS[j.state]||[]).map(([t,d])=>el('button',{type:'button',textContent:t,onclick:()=>act(j.id,d)})))))}
+let todo=0,unread=0,newest=null
+const title=()=>{const n=todo+unread;document.title=(n?`(${n}) `:'')+'pixelmon friends desk'}
+const popup=(t,body)=>{if(store('pop')&&window.Notification?.permission==='granted')new Notification(t,{body,tag:'pixelmon-friends'})}
+const post=async(u,b)=>{$('err').textContent='';try{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});if(!r.ok)throw Error((await r.json()).error);return true}catch(e){$('err').textContent=e.message}finally{friends()}}
+const ago=s=>s==null?'not seen yet':s<90?'just now':s<5400?`${Math.round(s/60)} min ago`:s<129600?`${Math.round(s/3600)} h ago`:`${Math.round(s/86400)} days ago`
+const cards={},heard={}
+// each friend's card is made once and then only updated, so typing in it is never interrupted
+const make=f=>{const c={dot:el('i'),name:el('span'),seen:el('small'),now:el('p'),nameIn:el('input',{value:f.name,maxLength:40}),dirIn:el('input',{value:f.folder,maxLength:48}),feed:el('ul',{className:'feed'}),log:el('div',{className:'log'}),text:el('input',{maxLength:500,autocomplete:'off',ariaLabel:'Write back'}),count:el('summary'),wall:el('div')}
+const who=el('form',{className:'who'},el('label',{},'Name',c.nameIn),el('label',{},'Preset folder',c.dirIn),el('button',{textContent:'Save'}));who.onsubmit=async e=>{e.preventDefault();if(await post('/api/friend',{sid:f.sid,name:c.nameIn.value,folder:c.dirIn.value})){last='';load()}}
+const reply=el('form',{className:'reply'},c.text,el('button',{textContent:'Send'}));reply.onsubmit=async e=>{e.preventDefault();if(await post('/api/friend',{sid:f.sid,text:c.text.value}))c.text.value=''}
+const read=()=>{const m=c.f.chat.at(-1);if(m)store('read-'+f.sid,m.n);friends()};c.text.onfocus=read;c.log.onclick=read
+c.box=el('section',{className:'friend'},el('div',{},el('h2',{},c.dot,c.name,c.seen),c.now,who,c.feed),el('div',{},c.log,reply),el('details',{className:'mine'},c.count,c.wall));$('friends').append(c.box);return c}
+const friends=async()=>{try{const fs=await(await fetch('/api/friends')).json();unread=0
+for(const f of fs){const c=cards[f.sid]??=make(f);c.f=f;c.dot.className=f.here?'on':'';c.name.textContent=f.name;c.seen.textContent=f.here?'here now':ago(f.ago);c.text.placeholder=`Write back to ${f.name}`
+c.now.textContent=(f.busy?f.busy[0].toUpperCase()+f.busy.slice(1):'Nothing being drawn')+` · ${f.asked} requests, ${f.pictures} pictures`+(f.failed?`, ${f.failed} failed`:'')
+const put=(k,v,go)=>{const s=JSON.stringify(v);if(c[k]!==s){c[k]=s;go()}}
+put('sFeed',f.feed,()=>c.feed.replaceChildren(...f.feed.map(x=>el('li',{title:x.what},`${clock(x.t)}  ${x.what}`))))
+put('sChat',f.chat,()=>{c.log.replaceChildren(...f.chat.length?f.chat.map(m=>el('div',{className:m.me?'own':''},m.text,el('small',{textContent:clock(m.t)}))):[el('p',{textContent:'No messages yet.'})]);c.log.scrollTop=1e6})
+put('sPre',[f.folder,f.presets],()=>{c.count.textContent=`Presets in ${f.folder} (${f.presets.length})`;c.wall.replaceChildren(...f.presets.length?f.presets.map(p=>el('figure',{},p.pic?el('img',{src:`/preset/${f.sid}/${encodeURIComponent(p.id)}?${p.saved}`,alt:p.prompt,loading:'lazy',className:p.form.art?'':'crisp'}):'',el('figcaption',{},el('b',{textContent:p.name}),el('br'),el('small',{textContent:`${p.prompt} (${p.what})`})))):[el('p',{textContent:'None saved yet. They show up here and in pixelmon-gui, in the preset folder of the same name.'})])})
+if(document.activeElement===c.text&&!document.hidden&&f.chat.length)store('read-'+f.sid,f.chat.at(-1).n)
+const news=f.chat.filter(m=>!m.me&&m.n>(store('read-'+f.sid)||0)),top=news.length?news.at(-1).n:0;unread+=news.length;c.log.style.outline=news.length?'2px solid var(--mg)':''
+if(top>(heard[f.sid]||0)){heard[f.sid]=top;if(!store('quiet')){beep()}popup(`${f.name} is paging you`,news.at(-1).text)}}
+title()}catch{}}
+const tick=(id,get,put)=>{$(id).checked=get();$(id).onchange=()=>put($(id).checked)}
+tick('sound',()=>!store('quiet'),v=>{store('quiet',!v);if(v)beep()});tick('soundAsk',()=>!!store('ask'),v=>{store('ask',v);if(v)beep()})
+tick('pop',()=>!!store('pop'),async v=>{if(v&&await Notification.requestPermission()!=='granted'){v=$('pop').checked=false;$('err').textContent="This browser doesn't allow pop-ups for this page"}store('pop',v)})
+addEventListener('pointerdown',()=>{try{audio??=new AudioContext();audio.resume()}catch{}},{once:true});friends();setInterval(friends,3000)
 const load=async()=>{try{const js=await(await fetch('/api/jobs')).json(),s=JSON.stringify(js);if(s===last)return;last=s
-const n=js.filter(j=>['asked','review'].includes(j.state)).length;document.title=(n?`(${n}) `:'')+'pixelmon friends desk'
-const off=[...document.querySelectorAll('input[type=checkbox]:not(:checked)')].map(x=>x.name+x.value)
-$('all').replaceChildren(...GROUPS.flatMap(([t,st])=>{const g=js.filter(j=>st.includes(j.state));return g.length?[el('h2',{textContent:`${t} (${g.length})`}),el('div',{className:'wall'},...g.map(card))]:[]}));for(const x of document.querySelectorAll('input[type=checkbox]'))if(off.includes(x.name+x.value))x.checked=false
+todo=js.filter(j=>['asked','review'].includes(j.state)).length;title();const top=js.length?js[0].id:'';if(newest!==null&&top>newest){if(store('ask'))beep();if(js[0].state==='asked'||store('ask'))popup(`${js[0].who} asked for a picture`,js[0].prompt)}newest=top
+const off=[...document.querySelectorAll('#all input:not(:checked)')].map(x=>x.name+x.value)
+$('all').replaceChildren(...GROUPS.flatMap(([t,st])=>{const g=js.filter(j=>st.includes(j.state));return g.length?[el('h2',{textContent:`${t} (${g.length})`}),el('div',{className:'wall'},...g.map(card))]:[]}));for(const x of document.querySelectorAll('#all input'))if(off.includes(x.name+x.value))x.checked=false
 if(!js.length)$('all').textContent='No requests yet.'}catch{$('err').textContent='pixelmon-friends has stopped'}}
 const link=async()=>{try{const{link:u,port}=await(await fetch('/api/link')).json()
 $('link').replaceChildren(...u?['Link for friends: ',el('a',{href:u,textContent:u,target:'_blank',rel:'noopener'})]:['No public link right now. Turn it on with ',el('code',{textContent:`tailscale funnel --bg ${port}`})])}catch{}}

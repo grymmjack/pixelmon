@@ -69,6 +69,9 @@ Their page is a trimmed-down pixelmon-gui:
 - **Settings you can see:** every style with a sample, every palette with its colors, every dither with its pattern,
   sizes from 32×32 sprites to 4K, and 1 to 4 pictures at a time.
 - **Change this one:** start again from one of their own pictures, a little or a lot.
+- **Save as preset:** keep any finished picture as a preset. It draws the exact same picture again, here and in your
+  pixelmon-gui.
+- **Page your friend:** a little chat that beeps on your desk, and beeps back when you answer.
 - **Fine tuning**, folded away: engine, LoRA, seed, steps, sampler, model, pixel shape, outlines and more.
 
 Big art is painted at about 1024 pixels and then enlarged, so 4K is a bigger picture, not extra detail.
@@ -93,6 +96,16 @@ requests need you.
 **Auto-approve** is a switch at the top. While it's on, every request is drawn and sent by itself, and only a simple word
 filter stands between a request and the picture. Switching it on also starts everything under Asking. It stays as you
 left it after a restart.
+
+**A card for each friend** shows whether they're here, what is being drawn, what they did lately, and their presets.
+Every browser that signs in gets one, called "friend 1a2b" until you give it a **name** and a **preset folder**. The
+folder appears in pixelmon-gui's Presets, where you can load, render or move what they saved. Give two browsers the same
+folder and they share it. Friends can load and delete only presets made on their page, never yours.
+
+**Pages** beep and show up in the card; type back underneath. Click the page once after opening it, or the browser keeps
+it silent. Tick **Desktop pop-ups** to be told while you're in another window.
+
+`gui/presets_sync.py export` leaves friends' presets out of the repo, unless you name their folder.
 
 **Message for your friends** shows at the top of their page, within about 15 seconds. Empty it to take it away.
 

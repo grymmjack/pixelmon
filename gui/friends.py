@@ -20,6 +20,7 @@ import struct, subprocess, sys, threading, time, urllib.parse
 REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, REPO)
 import friends_form as form     # noqa: E402  (what friends may set, and the command it becomes)
+import friends_people as people  # noqa: E402  (names, preset folders, the pager)
 PAGE, DESK = (open(os.path.join(REPO, "gui", f), "rb").read() for f in ("friends.html", "friends-desk.html"))
 # read once: a page edited while this runs must not get ahead of the server behind it
 CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "pixelmon")
@@ -218,11 +219,16 @@ def worker():
             j.update(state="done" if AUTO else "review", files=pics, sent=list(range(len(pics)))) if pics else j.update(
                 state="failed", error="the render failed, the art machine may be off")
             save(j)
+        people.did(j["sid"], f"got {len(pics)} picture{'s' if len(pics) != 1 else ''}: {j['prompt']}" if pics else f"had a drawing fail: {j['prompt']}")
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     timeout = 20
     server_version, sys_version = "pixelmon-friends", ""
+
+    def log_request(self, code="-", size="-"):       # the pages ask for news all the time: log only what matters
+        if self.command != "GET" or str(code) not in ("200", "401"):
+            super().log_request(code, size)
 
     def log_message(self, fmt, *args):
         print(f"{time.strftime('%F %T')} {self.ip()} {fmt % args}", file=sys.stderr)
@@ -263,8 +269,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 mine = [{**{k: j.get(k) for k in ("id", "state", "error", "prompt", "form")}, "what": form.describe(j["form"]),
                          "pics": self.shown(j) if j["state"] == "done" else []} for j in JOBS.values() if j["sid"] == sid]
             return self.send(200, sorted(mine, key=lambda j: j["id"], reverse=True)[:60])
-        if path == "/api/note":
-            return self.send(200, {"note": NOTE})
+        if path == "/api/me":
+            p = people.person(sid)
+            p["seen"] = time.time()
+            return self.send(200, {"note": NOTE, "name": p["name"], "folder": p["folder"], "chat": p["chat"][-60:],
+                                   "presets": people.presets(sid)})
+        if path.startswith("/preset/"):
+            return self.preset_picture(sid, path[8:])
         if path == "/api/options":
             return self.send(200, form.options())
         if path.startswith("/pic/"):                 # samples of the looks, styles and dithers
@@ -282,8 +293,46 @@ class Handler(http.server.BaseHTTPRequestHandler):
         png = data[:4] == b"\x89PNG"
         self.send(200, strip_png(data) if png else data, "image/png" if png else "image/jpeg", cache="private, max-age=86400")
 
+    def preset_picture(self, sid, name):
+        path = people.preset_picture(sid, urllib.parse.unquote(name))
+        if not path:
+            return self.send(404, {"error": "not found"})
+        with open(path, "rb") as f:
+            data = f.read()
+        png = data[:4] == b"\x89PNG"
+        self.send(200, strip_png(data) if png else data, "image/png" if png else "image/jpeg")
+
+    def friend(self, sid, b):                        # only the desk names friends
+        self.send(404, {"error": "not found"})
+
     def settings(self, b):                           # only the desk may change anything
         self.send(404, {"error": "not found"})
+
+    def page(self, sid, b):
+        people.say(sid, b.get("text"), False)
+        self.send(200, {"ok": True})
+
+    def preset(self, sid, b):
+        """Save one of their finished pictures as a preset, or delete a preset of theirs."""
+        if isinstance(b.get("delete"), str):
+            people.delete_preset(sid, b["delete"])
+            people.did(sid, f"deleted the preset {b['delete']}")
+            return self.send(200, {"ok": True})
+        m = re.fullmatch(r"([0-9]{14}-[0-9a-f]{8})-([0-9])", str(b.get("picture")))
+        name = str(b.get("name") or "")
+        if BLOCKED.search(name):
+            raise ValueError("keep it clean, please: try a different name")
+        with LOCK:
+            j, n = (JOBS.get(m[1]), int(m[2])) if m else (None, 0)
+            if not j or j["sid"] != sid or j["state"] != "done" or n not in self.shown(j):
+                raise ValueError("pick one of your own pictures")
+            full, source = os.path.join(OUT, j["id"], pictures(j)[n]), None
+            if j["form"]["from"]:
+                src, k = j["form"]["from"].rsplit("-", 1)
+                source = os.path.join(OUT, src, pictures(JOBS[src])[int(k)])
+        saved = people.save_preset(sid, name, j["prompt"], j["form"], full, small(full), source)
+        people.did(sid, f"saved a preset: {saved}")
+        self.send(200, {"name": saved})
 
     def shown(self, j):
         """Which takes the friend may see: the ones ticked on the desk."""
@@ -323,6 +372,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.queue(sid, b)
         if self.path == "/api/settings":
             return self.settings(b)
+        act = {"/api/page": self.page, "/api/preset": self.preset, "/api/friend": self.friend}.get(self.path)
+        if act:
+            try:
+                return act(sid, b)
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
         self.send(404, {"error": "not found"})
 
     def login(self, b):
@@ -383,6 +438,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             save(j)
             JOBS[j["id"]] = j
             STARTED.extend([now] * f["n"])
+            people.did(sid, f"asked for: {prompt}")
             if AUTO:
                 WAITING.append(j["id"])
                 LOCK.notify()
@@ -408,10 +464,15 @@ class Desk(Handler):
             with LOCK:
                 js = [{k: v for k, v in j.items() if k != "sid"}
                       | {"what": form.describe(j["form"]) + (f", without: {j['form']['negative'][:200]}" if j["form"]["negative"] else ""),
-                         "who": j["sid"][:4], "files": pictures(j), "sent": self.shown(j)} for j in JOBS.values()]
+                         "who": people.person(j["sid"])["name"], "sid": j["sid"][:8], "files": pictures(j), "sent": self.shown(j)} for j in JOBS.values()]
             return self.send(200, sorted(js, key=lambda j: j["id"], reverse=True)[:150])
         if path == "/api/settings":
             return self.send(200, {"auto": AUTO, "note": NOTE})
+        if path == "/api/friends":
+            return self.send(200, self.friends())
+        m = re.fullmatch(r"/preset/([0-9a-f]{8})/([^/]+)", path)
+        if m and self.sid_of(m[1]):
+            return self.preset_picture(self.sid_of(m[1]), m[2])
         if path == "/api/link":
             return self.send(200, {"link": public_link(FRIENDS_PORT), "port": FRIENDS_PORT})
         self.picture(path, lambda j, n: True)
@@ -423,6 +484,42 @@ class Desk(Handler):
 
     def session(self):
         return "desk"
+
+    def sid_of(self, short):                         # the desk knows friends by the first 8 characters
+        return next((s for s in people.PEOPLE if s[:8] == str(short)), None)
+
+    def friends(self):
+        with LOCK:
+            jobs = [(j["sid"], j["state"], j["prompt"], len(self.shown(j)) if j["state"] == "done" else 0) for j in JOBS.values()]
+            order = list(WAITING)
+        out, now = [], time.time()
+        for sid, p in list(people.PEOPLE.items()):
+            mine = [j for j in jobs if j[0] == sid]
+            busy = next((f"drawing: {j[2]}" for j in mine if j[1] == "drawing"), None) or next(
+                (f"in line ({len(order)} waiting): {j[2]}" for j in mine if j[1] == "waiting"), None) or next(
+                (f"waiting for your yes: {j[2]}" for j in mine if j[1] == "asked"), None)
+            out.append({"sid": sid[:8], "name": p["name"], "folder": p["folder"], "ago": round(now - p["seen"]) if p["seen"] else None,
+                        "here": now - p["seen"] < 40, "busy": busy, "asked": len(mine), "pictures": sum(j[3] for j in mine),
+                        "failed": sum(j[1] == "failed" for j in mine), "chat": p["chat"][-60:], "presets": people.presets(sid),
+                        "feed": [{"t": x["t"], "what": x["what"]} for x in people.FEED if x["sid"] == sid][-8:][::-1]})
+        return sorted(out, key=lambda x: (x["ago"] is None, x["ago"] or 0))
+
+    def friend(self, _, b):
+        """The desk's side: name a friend and their folder, or write to them."""
+        sid = self.sid_of(b.get("sid"))
+        if not sid:
+            raise ValueError("no such friend")
+        if "text" in b:
+            people.say(sid, b["text"], True)
+        else:
+            people.rename(sid, b.get("name"), b.get("folder"))
+        self.send(200, {"ok": True})
+
+    def page(self, sid, b):
+        self.send(404, {"error": "not found"})
+
+    def preset(self, sid, b):
+        self.send(404, {"error": "not found"})
 
     def settings(self, b):
         global AUTO, NOTE
@@ -490,7 +587,10 @@ def main():
     SERVER, FRIENDS_PORT = a.server, a.port
     form.gui.SERVER_ARG = SERVER                     # its lists of LoRAs, checkpoints and samplers come from there
     os.makedirs(OUT, mode=0o700, exist_ok=True)
+    people.start(OUT)
     load()
+    for j in JOBS.values():
+        people.person(j["sid"])
     load_settings()
     print("getting ready...", flush=True)
     form.options()                                   # so the first visitor doesn't wait for it

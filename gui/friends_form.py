@@ -182,8 +182,8 @@ def prompt_of(subject, f):
     return ", ".join(p for p in parts if p)
 
 
-def argv(subject, f, server, init=None):
-    """The pixelmon command for checked settings. init: the friend's own picture to change."""
+def settings(subject, f, server, init):
+    """Checked settings as pixelmon-gui's (params, advanced), with everything this page fills in by itself."""
     p = {k: f[k] for k in f if k not in ("outW", "outH", "sampler", "scheduler", "base", "surface", "smooth", "filter", "from",
                                          "denoise", "kind", "genre", "era")}
     klein = f["engine"] == "klein" and not init             # changing a picture is always SDXL
@@ -195,7 +195,7 @@ def argv(subject, f, server, init=None):
     mine = f["negative"]
     if mine and "blurry" not in mine:                       # a preset's list already has the usual words
         mine = f"{usual}, {mine}"
-    p.update(prompt=prompt_of(subject, f), out=f"{f['outW']}x{f['outH']}", adv=adv, servers=server, name="art",
+    p.update(prompt=prompt_of(subject, f), out=f"{f['outW']}x{f['outH']}", servers=server, name="art",
              negative=(mine or usual) + (", nsfw, nude" if f["art"] else ""), tile="both" if f["tile"] else "",
              seed=f["seed"] if f["seed"] != "" else -1, evolve_denoise=f["denoise"])
     if klein:
@@ -204,7 +204,13 @@ def argv(subject, f, server, init=None):
         p.update(fast=False, cfg="")
     if f["art"]:
         p.update(lora="(none)", raw=False, transparent=False)
-    return gui.build_argv(p, init=init)
+    return p, adv
+
+
+def argv(subject, f, server, init=None):
+    """The pixelmon command for checked settings. init: the friend's own picture to change."""
+    p, adv = settings(subject, f, server, init)
+    return gui.build_argv({**p, "adv": adv}, init=init)
 
 
 def describe(f):
