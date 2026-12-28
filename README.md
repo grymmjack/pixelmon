@@ -130,6 +130,7 @@ Pick your machine — each is a self-contained walkthrough:
 | **Linux + AMD (ROCm)** | [README-LINUX-AMD-ROCM.md](README-LINUX-AMD-ROCM.md) |
 | **Linux + NVIDIA (CUDA)** | [README-LINUX-NVIDIA.md](README-LINUX-NVIDIA.md) |
 | **Windows + NVIDIA (WSL2)** | [README-WINDOWS-NVIDIA.md](README-WINDOWS-NVIDIA.md) |
+| **Windows + AMD** (new, not yet tested on a Radeon) | [README-WINDOWS-AMD.md](README-WINDOWS-AMD.md) |
 | **macOS (Apple Silicon / MPS)** | [README-MACOS-APPLE-SILICON.md](README-MACOS-APPLE-SILICON.md) |
 | **Multi-GPU render farm** | [README-RENDER-FARM.md](README-RENDER-FARM.md) |
 
@@ -165,7 +166,8 @@ scripts are GPU-specific.
 | Vendor | PyTorch | Launch config applied |
 |---|---|---|
 | **NVIDIA (CUDA)** | `cu124` wheel | none — ComfyUI auto-manages VRAM (12 GB+ runs SDXL fully loaded) |
-| **AMD (ROCm)** | `2.5.1+rocm6.2` | `HSA_OVERRIDE_GFX_VERSION=10.3.0` · `render` group · `--lowvram` |
+| **AMD (ROCm), RX 6000** | `2.5.1+rocm6.2` | `HSA_OVERRIDE_GFX_VERSION=10.3.0` · `render` group · `--lowvram` |
+| **AMD (ROCm), RX 7000 / 9000** (untested) | `rocm7.2` wheel | `render` group (RX 7600: `HSA_OVERRIDE_GFX_VERSION=11.0.0`) |
 | **CPU** | cpu wheel | `--cpu` (works, but very slow) |
 
 Detection: `nvidia-smi` present → NVIDIA; `/dev/kfd` present → AMD ROCm; else CPU.
@@ -178,8 +180,8 @@ Override with `PIXELMON_GPU=nvidia|amd|cpu`; pick an interpreter with `PYTHON=py
 | **Dev box** (battle-tested) | AMD Radeon RX 6600 (Navi 23, **gfx1032**, 8 GB) | Debian 13 · ROCm 6.2 · torch 2.5.1+rocm6.2 · Py 3.10 · 62 GB RAM | needs the gfx1032→gfx1030 override + `render` group + `--lowvram` |
 | **NVIDIA box** (port target) | NVIDIA Titan Xp (**Pascal**, 12 GB) | Debian 12 · CUDA | no override / group / lowvram needed |
 
-Other RDNA2/RDNA3 AMD cards likely work too (you may need a different
-`HSA_OVERRIDE_GFX_VERSION`, or none on officially-supported cards).
+Other AMD cards likely work too: `amd-gpu.sh` picks the settings by card, and an
+`HSA_OVERRIDE_GFX_VERSION` you set yourself always wins.
 
 ### Performance note
 

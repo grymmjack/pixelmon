@@ -11,7 +11,7 @@ target platform (built + battle-tested on an **RX 6600**, Debian 13).
 
 ## 0. Prerequisites
 
-- A **ROCm-capable AMD GPU** (RDNA2/RDNA3; older works with overrides).
+- A **ROCm-capable AMD GPU** (tested: RX 6600. RX 7000 / 9000 get newer ROCm 7.2 wheels, untested).
 - **ROCm** installed (the kernel `amdgpu` driver + `/dev/kfd` device).
 - **Python 3.10–3.12** + venv, and **git**:
   ```bash
@@ -24,8 +24,8 @@ target platform (built + battle-tested on an **RX 6600**, Debian 13).
    runs `sudo usermod -aG render $USER` — then you must **log out and back in**.
 2. **`HSA_OVERRIDE_GFX_VERSION`.** Unsupported chips (e.g. RX 6600 = gfx1032) must
    masquerade as a supported one (gfx1030) via `HSA_OVERRIDE_GFX_VERSION=10.3.0`.
-   `launch-comfyui.sh` sets this automatically on the AMD branch. Other cards may
-   need a different value (or none on officially-supported GPUs).
+   `launch-comfyui.sh` sets this by card (`amd-gpu.sh`): 10.3.0 for the RX 6000 series, 11.0.0
+   for the RX 7600, nothing for the others. A value you set yourself wins.
 `─────────────────────────────────────────────────`
 
 ---
@@ -60,7 +60,7 @@ If it says `False / 0`: you're not in the `render` group yet (log out/in), or th
 ~/launch-comfyui.sh                 # banner: "AMD ROCm (... override, --lowvram)"
 # GUI: http://localhost:8188
 ```
-`launch-comfyui.sh` runs AMD with **`--lowvram`** by default — it streams SDXL from
+`launch-comfyui.sh` runs the RX 6000 series with **`--lowvram`** by default — it streams SDXL from
 system RAM, which keeps an 8 GB card stable. Remove it for max speed once you trust
 the GPU under load.
 

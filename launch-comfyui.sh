@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Launch ComfyUI, auto-detecting the GPU vendor: NVIDIA (CUDA) / AMD (ROCm) / CPU.
 #
-# AMD (ROCm) specifics — applied ONLY on the AMD branch:
-#   * gfx1032 (RX 6600) isn't officially supported, so it masquerades as the
+# AMD (ROCm) specifics — applied ONLY on the AMD branch, by card (amd-gpu.sh finds out which):
+#   * RX 6000 series: gfx1032 (RX 6600) isn't officially supported, so it masquerades as the
 #     supported gfx1030 via HSA_OVERRIDE_GFX_VERSION=10.3.0.
 #   * ROCm compute needs /dev/kfd, gated behind the "render" group; if the shell
 #     isn't a member yet we transparently re-exec under `sg render`.
-#   * --lowvram streams SDXL from system RAM — gentle on the 8GB card (stability).
+#   * RX 6000 series: --lowvram streams SDXL from system RAM — gentle on the 8GB card (stability).
+#   * RX 7000 / 9000 series: none of that. An HSA_OVERRIDE_GFX_VERSION you set yourself always wins.
 # NVIDIA needs none of that (no override, no render group, no --lowvram by default).
 # Force a vendor with  PIXELMON_GPU=nvidia|amd|cpu  if detection ever guesses wrong.
 set -euo pipefail
@@ -31,7 +32,7 @@ GPU="$(detect_gpu)"
 
 # AMD only: re-exec under the "render" group if this shell isn't a member yet
 # (e.g. you were added with usermod but haven't logged out/in). No-op once permanent.
-if [ "$GPU" = amd ] && ! id -nG | tr ' ' '\n' | grep -qx render; then
+if [ "$GPU" = amd ] && [ -e /dev/kfd ] && ! id -nG | tr ' ' '\n' | grep -qx render; then
     echo "[launch] 'render' group not active in this shell; re-exec via sg render..."
     # keep our arguments (soundmon passes --force-fp32 through this script): a bare re-exec dropped them
     exec sg render -c "$(printf '%q ' "$(readlink -f "$0")" "$@")"
@@ -45,11 +46,22 @@ VENV_PY="$COMFY/.venv/bin/python"
 EXTRA=()
 case "$GPU" in
     amd)
-        export HSA_OVERRIDE_GFX_VERSION=10.3.0   # treat gfx1032 as the supported gfx1030
-        export HIP_VISIBLE_DEVICES=0             # discrete RX 6600 only, ignore the iGPU
-        export TORCH_BLAS_PREFER_HIPBLASLT=0     # silence the unsupported-hipBLASLt warning
-        EXTRA+=(--lowvram)                       # keep the 8GB card out of the danger zone
-        LABEL="AMD ROCm  (gfx1032 -> gfx1030 override, --lowvram)"
+        . "$(dirname "$(readlink -f "$0")")/amd-gpu.sh"
+        export HIP_VISIBLE_DEVICES="${HIP_VISIBLE_DEVICES:-0}"   # the first card only, ignore the iGPU
+        if [ "$AMD_FAMILY" = legacy ]; then
+            # treat gfx1032 and its siblings as the supported gfx1030
+            export HSA_OVERRIDE_GFX_VERSION="${HSA_OVERRIDE_GFX_VERSION:-10.3.0}"
+            export TORCH_BLAS_PREFER_HIPBLASLT=0     # silence the unsupported-hipBLASLt warning
+            EXTRA+=(--lowvram)                       # keep the 8GB card out of the danger zone
+            LABEL="AMD ROCm  ($AMD_GFX, override $HSA_OVERRIDE_GFX_VERSION, --lowvram)"
+        else
+            case "$AMD_GFX" in                       # RX 7600 and iGPUs: ComfyUI's docs say 11.0.0
+                gfx1102|gfx1103) export HSA_OVERRIDE_GFX_VERSION="${HSA_OVERRIDE_GFX_VERSION:-11.0.0}" ;;
+            esac
+            # WSL reaches the card through /dev/dxg; ROCm before 7.13 has to be told to look there
+            if [ ! -e /dev/kfd ] && [ -e /dev/dxg ]; then export HSA_ENABLE_DXG_DETECTION=1; fi
+            LABEL="AMD ROCm  (${AMD_GFX:-unknown card}${HSA_OVERRIDE_GFX_VERSION:+, override $HSA_OVERRIDE_GFX_VERSION})"
+        fi
         ;;
     nvidia)
         # CUDA needs no special env; ComfyUI auto-manages VRAM. 12GB+ cards run SDXL
@@ -68,6 +80,7 @@ case "$GPU" in
     cpu)
         EXTRA+=(--cpu)
         LABEL="CPU  (no GPU detected — this will be slow)"
+        if [ -e /dev/dxg ]; then echo "[launch] AMD card on Windows? See README-WINDOWS-AMD.md: ComfyUI runs on Windows itself." >&2; fi
         ;;
 esac
 
